@@ -320,6 +320,10 @@ void main() {
       expect(find.textContaining('Satara · Chargeable'), findsOneWidget);
       expect(find.text('Net amount'), findsOneWidget);
       expect(find.text('₹500.00'), findsOneWidget);
+      expect(find.text('CONSIGNOR'), findsOneWidget, reason: 'parties side by side, as on the shipment copy');
+      expect(find.text('CONSIGNEE'), findsOneWidget);
+      expect(find.text('Auto-generate'), findsOneWidget, reason: 'blank shipment number');
+      expect(find.text('14.4 kg'), findsWidgets, reason: 'chargeable weight tile');
       expect(previews, isNotEmpty);
       expect((previews.first.data as Map)['bookingBranchId'], isNotNull, reason: 'preview sends the booking body');
       expect((previews.first.data as Map)['senderName'], 'Preview', reason: 'charges come before parties');

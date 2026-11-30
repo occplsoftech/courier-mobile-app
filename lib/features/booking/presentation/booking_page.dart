@@ -703,11 +703,14 @@ void _selectDefaults(WidgetRef ref, BookingDraft d) {
 
 /// Charges from the server for [args] as a bill, with wallet / E-Way Bill warnings.
 class _PreviewCard extends ConsumerWidget {
-  const _PreviewCard({required this.args, required this.draft, this.onEdit});
+  const _PreviewCard({required this.args, required this.draft, this.onEdit, this.showNet = true});
 
   final _PreviewArgs args;
   final BookingDraft draft;
   final VoidCallback? onEdit;
+
+  /// False on the summary, where the net amount sits in the confirm bar.
+  final bool showNet;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => switch (ref.watch(_previewProvider(args))) {
@@ -722,7 +725,7 @@ class _PreviewCard extends ConsumerWidget {
           ),
         if (p.ewayBillRequired && draft.ewayInvoiceNumber.trim().isEmpty)
           _Warning('An E-Way Bill is required for this invoice value. Add it on the Shipment step.'),
-        _Invoice(preview: p, onEdit: onEdit, extrasPending: !p.exact && draft.hasExtraCharges),
+        _Invoice(preview: p, onEdit: onEdit, showNet: showNet, extrasPending: !p.exact && draft.hasExtraCharges),
       ],
     ),
     AsyncError(:final error) => ErrorView(error: error, onRetry: () => ref.invalidate(_previewProvider(args))),
@@ -736,10 +739,11 @@ class _PreviewCard extends ConsumerWidget {
 /// Bill layout: charge lines, then GST / discount / round off, then the net amount.
 /// Every figure is the server's; nothing is added up here.
 class _Invoice extends StatelessWidget {
-  const _Invoice({required this.preview, this.onEdit, this.extrasPending = false});
+  const _Invoice({required this.preview, this.onEdit, this.showNet = true, this.extrasPending = false});
 
   final BookingPreview preview;
   final VoidCallback? onEdit;
+  final bool showNet;
 
   /// Extra charges were entered but the estimate endpoints cannot price them.
   final bool extrasPending;
@@ -814,8 +818,10 @@ class _Invoice extends StatelessWidget {
               for (final l in p.charges.adjustments)
                 row(l.label, l.amount, style: const TextStyle(color: AppColors.textSecondary)),
             ],
-            const Divider(height: 18, thickness: 1.4, color: AppColors.textPrimary),
-            if (p.exact && p.charges.netAmount != null)
+            if (showNet) const Divider(height: 18, thickness: 1.4, color: AppColors.textPrimary),
+            if (!showNet)
+              const SizedBox.shrink()
+            else if (p.exact && p.charges.netAmount != null)
               row(
                 'Net amount',
                 p.charges.netAmount!,
@@ -1128,77 +1134,53 @@ class _SummaryStepState extends ConsumerState<_SummaryStep> {
   Widget build(BuildContext context) {
     final d = ref.watch(bookingDraftProvider);
     final args = _previewArgs(ref, d);
+    final preview = args == null ? null : ref.watch(_previewProvider(args)).value;
     final services = ref.watch(serviceTypesProvider).value ?? const <Option>[];
     final payments = ref.watch(paymentModesProvider).value ?? const <Option>[];
     String? label(List<Option> list, String? id) => list.where((o) => o.id == id).firstOrNull?.label;
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
+    final route = _RouteCard(
+      draft: d,
+      service: label(services, d.serviceTypeId),
+      payment: label(payments, d.paymentModeId),
+      onEdit: () => widget.onEdit(_stepShipment),
+      onEditService: () => widget.onEdit(_stepCharges),
+    );
+    final parties = _PartiesCard(draft: d, onEdit: () => widget.onEdit(_stepParties));
+    final packages = _PackagesCard(draft: d, preview: preview, onEdit: () => widget.onEdit(_stepShipment));
+    final charges = args == null
+        ? const SizedBox.shrink()
+        : _PreviewCard(args: args, draft: d, showNet: false, onEdit: () => widget.onEdit(_stepCharges));
+    final net = preview != null && preview.exact ? preview.charges.netAmount : null;
+
+    return Column(
       children: [
-        _SummaryCard(
-          title: 'Destination',
-          onEdit: () => widget.onEdit(_stepShipment),
-          rows: [
-            ('Shipment No.', d.manualShipmentNumber.trim().isEmpty ? 'Auto-generate' : d.manualShipmentNumber.trim()),
-            ('From', d.pickupPincode),
-            ('To', [d.deliveryPincode, d.destinationAreaLabel].nonNulls.join(' · ')),
-            ('Delivery', d.deliveryType == 'OFFICE' ? 'Office collection' : 'Door delivery'),
-          ],
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, c) => SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: c.maxWidth >= 720
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [route, parties, packages],
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(child: charges),
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [route, parties, packages, charges],
+                    ),
+            ),
+          ),
         ),
-        _SummaryCard(
-          title: 'Packages',
-          onEdit: () => widget.onEdit(_stepShipment),
-          rows: [
-            ('Packages', '${d.packageCount} (${d.totalQuantity} pcs)'),
-            ('Actual weight', Fmt.kg(d.totalActualWeight)),
-            ('Declared value', Fmt.money(d.declaredValue)),
-            if (d.invoiceAmount != null) ('Invoice value', Fmt.money(d.invoiceAmount)),
-            if (d.ewayInvoiceNumber.trim().isNotEmpty) ('E-Way Bill invoice', d.ewayInvoiceNumber.trim()),
-          ],
-        ),
-        _SummaryCard(
-          title: 'Service and payment',
-          onEdit: () => widget.onEdit(_stepCharges),
-          rows: [
-            if (d.businessCustomerName != null) ('Business customer', d.businessCustomerName!),
-            ('Service', label(services, d.serviceTypeId) ?? '–'),
-            ('Payment', label(payments, d.paymentModeId) ?? '–'),
-            if (d.insuranceApplicable) ('Insurance / FOV', 'Yes'),
-            if (d.appointmentDelivery)
-              (
-                'Appointment',
-                [
-                  Fmt.date(d.appointmentDate),
-                  d.appointmentTimeSlot.trim(),
-                ].where((x) => x.isNotEmpty && x != '–').join(' · '),
-              ),
-          ],
-        ),
-        _SummaryCard(
-          title: 'Sender and receiver',
-          onEdit: () => widget.onEdit(_stepParties),
-          rows: [
-            ('Sender', [d.senderName, d.senderContact].where((s) => s.trim().isNotEmpty).join(' · ')),
-            if (d.senderAddress.trim().isNotEmpty) ('', d.senderAddress.trim()),
-            ('Receiver', [d.receiverName, d.receiverContact].where((s) => s.trim().isNotEmpty).join(' · ')),
-            if (d.receiverAddress.trim().isNotEmpty) ('', d.receiverAddress.trim()),
-            if (d.remarks.trim().isNotEmpty) ('Remarks', d.remarks.trim()),
-          ],
-        ),
-        if (args != null) _PreviewCard(args: args, draft: d, onEdit: () => widget.onEdit(_stepCharges)),
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: _submitting || args == null ? null : _book,
-          icon: _submitting
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
-                )
-              : const Icon(Icons.check),
-          label: Text(_submitting ? 'Booking…' : 'Confirm booking'),
-        ),
-        const SizedBox(height: 24),
+        _ConfirmBar(net: net, submitting: _submitting, onConfirm: _submitting || args == null ? null : _book),
       ],
     );
   }
@@ -1796,29 +1778,375 @@ class _OptionDropdown extends StatelessWidget {
   };
 }
 
-class _SummaryCard extends StatelessWidget {
-  const _SummaryCard({required this.title, required this.rows, this.onEdit});
+/// White summary card: small caps heading, optional Edit link, then [children].
+class _SummaryPanel extends StatelessWidget {
+  const _SummaryPanel({required this.title, required this.children, this.onEdit, this.trailing});
 
   final String title;
-  final List<(String, String)> rows;
+  final List<Widget> children;
   final VoidCallback? onEdit;
+  final Widget? trailing;
 
-  static const _look = {
-    'Destination': (Icons.place_outlined, AppColors.danger),
-    'Packages': (Icons.inventory_2_outlined, AppColors.purple),
-    'Service and payment': (Icons.tune, AppColors.indigo),
-    'Sender and receiver': (Icons.people_outline, AppColors.green),
-  };
+  @override
+  Widget build(BuildContext context) => Card(
+    margin: const EdgeInsets.only(bottom: 12),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(child: _Caps(title)),
+              ?trailing,
+              if (onEdit != null) _EditLink(onEdit!),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ...children,
+        ],
+      ),
+    ),
+  );
+}
+
+class _Caps extends StatelessWidget {
+  const _Caps(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    text.toUpperCase(),
+    style: const TextStyle(
+      fontSize: 11,
+      letterSpacing: 0.8,
+      fontWeight: FontWeight.w700,
+      color: AppColors.textSecondary,
+    ),
+  );
+}
+
+class _EditLink extends StatelessWidget {
+  const _EditLink(this.onTap);
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    onPressed: onTap,
+    style: TextButton.styleFrom(
+      minimumSize: const Size(44, 32),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+    ),
+    child: const Text('Edit', style: TextStyle(fontSize: 13)),
+  );
+}
+
+class _Tag extends StatelessWidget {
+  const _Tag(this.text, this.color);
+
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+    decoration: BoxDecoration(color: color.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(8)),
+    child: Text(
+      text,
+      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color),
+    ),
+  );
+}
+
+/// Shipment number, origin → destination, service and the booking terms.
+class _RouteCard extends StatelessWidget {
+  const _RouteCard({
+    required this.draft,
+    required this.service,
+    required this.payment,
+    required this.onEdit,
+    required this.onEditService,
+  });
+
+  final BookingDraft draft;
+  final String? service;
+  final String? payment;
+  final VoidCallback onEdit;
+  final VoidCallback onEditService;
 
   @override
   Widget build(BuildContext context) {
-    final (icon, color) = _look[title] ?? (Icons.info_outline, AppColors.primary);
-    return SectionCard(
-      title: title,
-      icon: icon,
-      color: color,
-      trailing: onEdit == null ? null : TextButton(onPressed: onEdit, child: const Text('Edit')),
-      children: [for (final (label, value) in rows) InfoRow(label, value)],
+    final d = draft;
+    final number = d.manualShipmentNumber.trim();
+    const pin = TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 0.5);
+    const sub = TextStyle(fontSize: 12, color: AppColors.textSecondary);
+    final dash = Expanded(child: Container(height: 1.5, color: AppColors.border));
+
+    return _SummaryPanel(
+      title: 'Shipment No.',
+      onEdit: onEdit,
+      trailing: number.isEmpty
+          ? const _Tag('Auto-generate', AppColors.warning)
+          : Text(number, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+      children: [
+        const SizedBox(height: 4),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(d.pickupPincode.isEmpty ? '–' : d.pickupPincode, style: pin),
+                  const Text('Origin', style: sub),
+                ],
+              ),
+            ),
+            SizedBox(
+              width: 96,
+              child: Column(
+                children: [
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      dash,
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 6),
+                        child: Icon(Icons.local_shipping_outlined, size: 20, color: AppColors.primary),
+                      ),
+                      dash,
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    service ?? '–',
+                    maxLines: 2,
+                    textAlign: TextAlign.center,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(d.deliveryPincode.isEmpty ? '–' : d.deliveryPincode, style: pin),
+                  Text(
+                    d.destinationAreaLabel ?? 'Destination',
+                    textAlign: TextAlign.right,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: sub,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            _Tag(d.deliveryType == 'OFFICE' ? 'Office collection' : 'Door delivery', AppColors.info),
+            if (payment != null) _Tag(payment!, AppColors.success),
+            if (d.insuranceApplicable) const _Tag('Insurance / FOV', AppColors.primary),
+            if (d.appointmentDelivery)
+              _Tag(
+                [
+                  'Appointment',
+                  Fmt.date(d.appointmentDate),
+                  d.appointmentTimeSlot.trim(),
+                ].where((x) => x.isNotEmpty && x != '–').join(' · '),
+                AppColors.warning,
+              ),
+            if (d.pickupNo case final no?) _Tag('Pickup $no', AppColors.neutral),
+            InkWell(
+              onTap: onEditService,
+              borderRadius: BorderRadius.circular(8),
+              child: const Padding(
+                padding: EdgeInsets.all(4),
+                child: Text('Change service', style: TextStyle(fontSize: 12, color: AppColors.primary)),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
+}
+
+/// Consignor and consignee side by side, as on the printed shipment copy.
+class _PartiesCard extends StatelessWidget {
+  const _PartiesCard({required this.draft, required this.onEdit});
+
+  final BookingDraft draft;
+  final VoidCallback onEdit;
+
+  Widget _party(String title, String name, String contact, String address) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      _Caps(title),
+      const SizedBox(height: 4),
+      Text(name.trim().isEmpty ? '–' : name.trim(), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+      if (contact.trim().isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Text(contact.trim(), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+        ),
+      if (address.trim().isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Text(address.trim(), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+        ),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final d = draft;
+    return _SummaryPanel(
+      title: 'Sender and receiver',
+      onEdit: onEdit,
+      children: [
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: _party('Consignor', d.senderName, d.senderContact, d.senderAddress)),
+              Container(width: 1, margin: const EdgeInsets.symmetric(horizontal: 12), color: AppColors.border),
+              Expanded(child: _party('Consignee', d.receiverName, d.receiverContact, d.receiverAddress)),
+            ],
+          ),
+        ),
+        if (d.remarks.trim().isNotEmpty) ...[const Divider(height: 20), InfoRow('Remarks', d.remarks.trim())],
+      ],
+    );
+  }
+}
+
+/// Count and weights as tiles, then the values.
+class _PackagesCard extends StatelessWidget {
+  const _PackagesCard({required this.draft, required this.preview, required this.onEdit});
+
+  final BookingDraft draft;
+  final BookingPreview? preview;
+  final VoidCallback onEdit;
+
+  Widget _tile(String value, String label) => Expanded(
+    child: Container(
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+      decoration: BoxDecoration(color: AppColors.field, borderRadius: BorderRadius.circular(10)),
+      child: Column(
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(value, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          ),
+          const SizedBox(height: 2),
+          Text(label, style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+        ],
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final d = draft;
+    return _SummaryPanel(
+      title: 'Package details',
+      onEdit: onEdit,
+      children: [
+        Row(
+          children: [
+            _tile('${d.packageCount} / ${d.totalQuantity}', 'Pkgs / pcs'),
+            const SizedBox(width: 8),
+            _tile(Fmt.kg(d.totalActualWeight), 'Actual wt.'),
+            const SizedBox(width: 8),
+            _tile(Fmt.kg(preview?.chargeableWeight), 'Chargeable wt.'),
+          ],
+        ),
+        const SizedBox(height: 6),
+        if (d.businessCustomerName case final name?) InfoRow('Business customer', name),
+        InfoRow('Declared value', Fmt.money(d.declaredValue)),
+        if (d.invoiceAmount != null) InfoRow('Invoice value', Fmt.money(d.invoiceAmount)),
+        if (d.ewayInvoiceNumber.trim().isNotEmpty) InfoRow('E-Way Bill invoice', d.ewayInvoiceNumber.trim()),
+      ],
+    );
+  }
+}
+
+/// Stays under the summary: the amount to collect and the one action.
+class _ConfirmBar extends StatelessWidget {
+  const _ConfirmBar({required this.net, required this.submitting, required this.onConfirm});
+
+  final num? net;
+  final bool submitting;
+  final VoidCallback? onConfirm;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: const BoxDecoration(
+      color: AppColors.surface,
+      border: Border(top: BorderSide(color: AppColors.border)),
+      boxShadow: [BoxShadow(color: AppColors.shadow, blurRadius: 12, offset: Offset(0, -3))],
+    ),
+    child: SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+        child: Row(
+          children: [
+            Expanded(
+              flex: 5,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    net != null ? 'Net amount' : 'Amount',
+                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  ),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      net != null ? Fmt.money(net) : 'Set at booking',
+                      style: TextStyle(
+                        fontSize: net != null ? 22 : 15,
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              flex: 6,
+              child: FilledButton.icon(
+                onPressed: onConfirm,
+                icon: submitting
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                      )
+                    : const Icon(Icons.check),
+                label: Text(submitting ? 'Booking…' : 'Confirm booking'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
