@@ -7,6 +7,7 @@ import '../../../core/format.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception.dart';
 import '../../shipments/data/shipment_models.dart';
+import 'pod_capture.dart';
 
 /// Server POD verification (`PodVerificationResponse`). Every upload by a
 /// branch starts PENDING (company review); PASS = approved, FAIL = rejected.
@@ -20,6 +21,7 @@ class PodVerification {
     this.signatureUrl,
     this.verifiedAt,
     this.reviewRemarks,
+    this.capturedAt,
   });
 
   final String id;
@@ -31,8 +33,14 @@ class PodVerification {
   final DateTime? verifiedAt;
   final String? reviewRemarks;
 
+  /// When the photo was taken in the app (device time); null for a POD uploaded any other way (e.g. from the web).
+  final DateTime? capturedAt;
+
   /// A rejected POD must be uploaded again before the delivery can be closed.
   bool get usable => status == 'PENDING' || status == 'PASS';
+
+  /// Whether this POD lets the caller close the delivery: a delivery person also needs it taken in the app.
+  bool readyFor({required bool deliveryPerson}) => usable && (!deliveryPerson || capturedAt != null);
 
   factory PodVerification.fromJson(Map<String, dynamic> j) => PodVerification(
     id: j['id'] as String,
@@ -43,6 +51,7 @@ class PodVerification {
     signatureUrl: jStr(j['signatureUrl']),
     verifiedAt: jTime(j['verifiedAt']),
     reviewRemarks: jStr(j['reviewRemarks']),
+    capturedAt: jTime(j['capturedAt']),
   );
 }
 
@@ -74,6 +83,7 @@ class PodRepository {
     Uint8List? signature,
     required String receiverName,
     String? qrScanValue,
+    PodCapture? capture,
     void Function(double progress)? onProgress,
   }) {
     final form = FormData.fromMap({
@@ -93,6 +103,15 @@ class PodRepository {
       'shipmentNumber': shipment.shipmentNumber,
       'deliveryDateTime': DateTime.now().toUtc().toIso8601String(),
       'qrScanValue': ?qrScanValue,
+      if (capture != null) ...{
+        'capturedAt': capture.capturedAt.toUtc().toIso8601String(),
+        'locationAvailable': capture.fix != null,
+        if (capture.fix != null) ...{
+          'latitude': capture.fix!.lat,
+          'longitude': capture.fix!.lng,
+          'accuracyM': capture.fix!.accuracyM,
+        },
+      },
     });
     return _api.post(
       '/api/v1/shipments/${shipment.id}/pod/verify',
@@ -119,15 +138,16 @@ class PodRepository {
         parse: (d) => ShipmentDetail.fromJson(jMap(d)),
       );
 
-  /// Records a failed attempt. Not idempotent: each call adds an attempt (the
-  /// 3rd returns the shipment to origin), so never call twice without checking.
-  Future<DeliveryAttempt> deliveryFailed({
-    required String shipmentId,
-    required FailureReason reason,
-    String? remarks,
-  }) => _api.post(
-    '/api/v1/shipment-movement/$shipmentId/delivery-failed',
-    body: {'reason': reason.code, 'remarks': (remarks == null || remarks.trim().isEmpty) ? null : remarks.trim()},
-    parse: (d) => DeliveryAttempt.fromJson(jMap(d)),
-  );
+  /// Records a failed attempt (`POST /shipment-movement/{id}/undelivered`); the
+  /// shipment goes back to IN_SCAN at the delivery branch. Not idempotent: each
+  /// call adds an attempt, so never call twice without checking.
+  Future<DeliveryAttempt> deliveryFailed({required String shipmentId, required FailureReason reason, String? note}) =>
+      _api.post(
+        '/api/v1/shipment-movement/$shipmentId/undelivered',
+        body: {'reason': reason.code, 'note': (note == null || note.trim().isEmpty) ? null : note.trim()},
+        parse: (d) {
+          final shipment = ShipmentDetail.fromJson(jMap(d));
+          return DeliveryAttempt.ofShipment(shipment) ?? DeliveryAttempt(attempts: 1, reason: reason.code, note: note);
+        },
+      );
 }

@@ -25,7 +25,7 @@ Future<DeliveryAttempt?> recordFailedDelivery(
   required String shipmentId,
   required String trackingNumber,
 }) async {
-  final input = await showDialog<({FailureReason reason, String remarks})>(
+  final input = await showDialog<({FailureReason reason, String note})>(
     context: context,
     builder: (_) => const _FailedDeliveryForm(),
   );
@@ -35,32 +35,34 @@ Future<DeliveryAttempt?> recordFailedDelivery(
     title: 'Record failed delivery?',
     message:
         '$trackingNumber: ${input.reason.label}.\n'
-        'The server counts this attempt. After the last allowed attempt the shipment is returned to origin.',
+        'The shipment goes back to the branch and the attempt is counted. '
+        'After ${DeliveryAttempt.returnDueAfter} failed attempts it is flagged for return.',
     confirmLabel: 'Record',
   );
   if (!ok || !context.mounted) return null;
 
-  final repo = ref.read(podRepositoryProvider);
-  final existing = await ref
-      .read(shipmentRepositoryProvider)
-      .deliveryAttempts(shipmentId)
-      .catchError((_) => const <DeliveryAttempt>[]);
+  final shipments = ref.read(shipmentRepositoryProvider);
+  // Attempts already counted, to tell a lost answer that landed from one that did not.
+  final before = await shipments
+      .byId(shipmentId)
+      .then<int?>((s) => DeliveryAttempt.ofShipment(s)?.attempts ?? 0, onError: (_) => null);
   try {
-    final attempt = await repo.deliveryFailed(shipmentId: shipmentId, reason: input.reason, remarks: input.remarks);
+    final attempt = await ref
+        .read(podRepositoryProvider)
+        .deliveryFailed(shipmentId: shipmentId, reason: input.reason, note: input.note);
     if (context.mounted) await _showResult(context, trackingNumber, attempt);
     return attempt;
   } on ApiException catch (e) {
     if (!context.mounted) return null;
     if (e.outcomeUnknown) {
-      // The attempt may have been recorded. Look before offering another try.
-      final now = await ref
-          .read(shipmentRepositoryProvider)
-          .deliveryAttempts(shipmentId)
-          .catchError((_) => const <DeliveryAttempt>[]);
+      // The attempt may have been recorded. Look before offering another try:
+      // recorded means the shipment left OUT_FOR_DELIVERY with one more attempt.
+      final s = await shipments.byId(shipmentId).then<ShipmentDetail?>((s) => s, onError: (_) => null);
       if (!context.mounted) return null;
-      if (now.length > existing.length) {
-        await _showResult(context, trackingNumber, now.last);
-        return now.last;
+      final now = s == null ? null : DeliveryAttempt.ofShipment(s);
+      if (s != null && s.status != 'OUT_FOR_DELIVERY' && now != null && (before == null || now.attempts > before)) {
+        await _showResult(context, trackingNumber, now);
+        return now;
       }
       await showDialog<void>(
         context: context,
@@ -85,14 +87,15 @@ Future<void> _showResult(BuildContext context, String trackingNumber, DeliveryAt
   context: context,
   builder: (context) => AlertDialog(
     icon: Icon(
-      a.returnedToOrigin ? Icons.keyboard_return : Icons.event_repeat,
-      color: a.returnedToOrigin ? AppColors.danger : AppColors.warning,
+      a.returnDue ? Icons.keyboard_return : Icons.event_repeat,
+      color: a.returnDue ? AppColors.danger : AppColors.warning,
       size: 40,
     ),
-    title: Text(a.returnedToOrigin ? 'Returned to origin' : 'Attempt ${a.attemptNo} of ${a.maxAttempts} recorded'),
+    title: Text('Attempt ${a.attempts} recorded'),
     content: Text(
-      a.returnedToOrigin
-          ? '$trackingNumber was returned to origin after ${a.attemptNo} failed attempts.'
+      a.returnDue
+          ? '$trackingNumber has failed ${a.attempts} delivery attempts (${a.reasonLabel}). '
+                'It is back at the branch and due for return.'
           : '$trackingNumber is back at the branch for the next DRS (${a.reasonLabel}).',
     ),
     actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
@@ -108,12 +111,12 @@ class _FailedDeliveryForm extends StatefulWidget {
 
 class _FailedDeliveryFormState extends State<_FailedDeliveryForm> {
   FailureReason? _reason;
-  final _remarks = TextEditingController();
+  final _note = TextEditingController();
   String? _error;
 
   @override
   void dispose() {
-    _remarks.dispose();
+    _note.dispose();
     super.dispose();
   }
 
@@ -123,11 +126,11 @@ class _FailedDeliveryFormState extends State<_FailedDeliveryForm> {
       setState(() => _error = 'Choose why the delivery failed.');
       return;
     }
-    if (reason == FailureReason.other && _remarks.text.trim().isEmpty) {
-      setState(() => _error = 'Add remarks for "Other".');
+    if (reason == FailureReason.other && _note.text.trim().isEmpty) {
+      setState(() => _error = 'Add a note for "Other".');
       return;
     }
-    Navigator.pop(context, (reason: reason, remarks: _remarks.text.trim()));
+    Navigator.pop(context, (reason: reason, note: _note.text.trim()));
   }
 
   @override
@@ -157,12 +160,12 @@ class _FailedDeliveryFormState extends State<_FailedDeliveryForm> {
           ),
         ),
         TextField(
-          controller: _remarks,
-          maxLength: 400,
+          controller: _note,
+          maxLength: FailureReason.maxNoteLength,
           maxLines: 2,
           onChanged: (_) => _error == null ? null : setState(() => _error = null),
           decoration: InputDecoration(
-            labelText: _reason == FailureReason.other ? 'Remarks (required)' : 'Remarks (optional)',
+            labelText: _reason == FailureReason.other ? 'Note (required)' : 'Note (optional)',
           ),
         ),
         if (_error != null) Text(_error!, style: const TextStyle(color: AppColors.danger)),

@@ -47,6 +47,8 @@ dependencies:
   flutter_svg: ^2.3.0
   razorpay_flutter: ^1.4.7
   share_plus: ^13.3.1
+  geolocator: ^14.1.2
+  image: ^4.13.1
 
 dev_dependencies:
   flutter_test:

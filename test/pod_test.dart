@@ -6,16 +6,18 @@ import 'package:branch_ops/core/network/auth_interceptor.dart';
 import 'package:branch_ops/core/storage/secure_store.dart';
 import 'package:branch_ops/app.dart';
 import 'package:branch_ops/features/auth/application/auth_controller.dart';
+import 'package:branch_ops/features/pod/data/pod_capture.dart';
 import 'package:branch_ops/features/pod/presentation/pod_page.dart';
 import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 
 import 'support/fakes.dart';
 
-Map<String, dynamic> _shipment({String status = 'OUT_FOR_DELIVERY'}) => {
+Map<String, dynamic> _shipment({String status = 'OUT_FOR_DELIVERY', Map<String, dynamic>? undelivered}) => {
   'id': 's1',
   'shipmentNumber': 'BK-1',
   'trackingNumber': 'AWB1',
@@ -23,14 +25,22 @@ Map<String, dynamic> _shipment({String status = 'OUT_FOR_DELIVERY'}) => {
   'receiverName': 'Ravi Kumar',
   'receiverContact': '9123456780',
   'receiverAddress': 'MG Road',
+  'undelivered': undelivered,
 };
 
-/// Valid 1×1 PNG.
-final _pngPixel = Uint8List.fromList(const [
-  137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, //
-  137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 255, 255, 63, 0, 5, 254, 2, 254, 167, 53, 129, 132, 0, 0, 0, //
-  0, 73, 69, 78, 68, 174, 66, 96, 130,
-]);
+/// courier-service `ShipmentResponse.undelivered`: the last attempt and the count.
+Map<String, dynamic> _undelivered(int attempts, String reason, {String? note, bool open = true}) => {
+  'attempts': attempts,
+  'reason': reason,
+  'reasonLabel': null,
+  'note': note,
+  'at': '2026-10-23T10:15:00Z',
+  'open': open,
+  'returnDue': attempts >= 3,
+};
+
+/// A real decodable photo (the hand-written 1x1 PNG above is not a valid image for the stamp).
+final _jpegPhoto = Uint8List.fromList(img.encodeJpg(img.Image(width: 600, height: 400)));
 
 class _Server {
   _Server({
@@ -40,9 +50,15 @@ class _Server {
     this.deliverTimesOut = false,
     this.failTimesOut = false,
     this.failLands = true,
-    List<Map<String, dynamic>>? attempts,
-  }) : attempts = attempts ?? [];
+    this.undelivered,
+    this.roles = const ['BOOKING_OPERATOR'],
+    this.deliverRefusal,
+  });
 
+  final List<String> roles;
+
+  /// When set, deliver answers 400 with this message.
+  final String? deliverRefusal;
   String status;
   Map<String, dynamic>? existingPod;
   final bool uploadTimesOut;
@@ -53,7 +69,9 @@ class _Server {
 
   /// With [failTimesOut]: whether the attempt was recorded before the answer was lost.
   final bool failLands;
-  final List<Map<String, dynamic>> attempts;
+
+  /// Last failed attempt as the server reports it on the shipment; null when none.
+  Map<String, dynamic>? undelivered;
   final fails = <RequestOptions>[];
 
   Future<FakeResponse> handle(RequestOptions r) async {
@@ -61,69 +79,69 @@ class _Server {
       case '/api/v1/auth/refresh':
         return (
           status: 200,
-          body: ok(loginJson(permissions: ['SHIPMENT_READ', 'DELIVERY_UPLOAD', 'DELIVERY_DELIVER'])),
+          body: ok(loginJson(permissions: ['SHIPMENT_READ', 'DELIVERY_UPLOAD', 'DELIVERY_DELIVER'], roles: roles)),
         );
       case '/api/v1/shipments/s1':
-        return (status: 200, body: ok(_shipment(status: status)));
+        return (status: 200, body: ok(_shipment(status: status, undelivered: undelivered)));
       case '/api/v1/shipments/track/AWB1':
-        return (status: 200, body: ok(_shipment(status: status)));
+        return (status: 200, body: ok(_shipment(status: status, undelivered: undelivered)));
       case '/api/v1/shipments/s1/pod/verification':
         return existingPod == null ? (status: 404, body: errorBody('No POD')) : (status: 200, body: ok(existingPod));
       case '/api/v1/shipments/s1/pod/verify':
         uploads.add(r);
-        existingPod = {'id': 'pod-${uploads.length}', 'verificationStatus': 'PENDING'};
+        final capturedAt = Map.fromEntries((r.data as FormData).fields)['capturedAt'];
+        existingPod = {'id': 'pod-${uploads.length}', 'verificationStatus': 'PENDING', 'capturedAt': ?capturedAt};
         if (uploadTimesOut) throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
         return (status: 200, body: ok(existingPod));
       case '/api/v1/shipment-movement/deliver':
         delivers.add(r);
+        if (deliverRefusal != null) return (status: 400, body: errorBody(deliverRefusal!));
         status = 'DELIVERED';
         if (deliverTimesOut) throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
         return (status: 200, body: ok(_shipment(status: 'DELIVERED')));
-      case '/api/v1/shipments/s1/delivery-attempts':
-        return (status: 200, body: ok(attempts));
+      case '/api/v1/me/drs':
+      case '/api/v1/me/thc':
+        return (status: 200, body: ok(<Object>[]));
       case '/api/v1/shipments/s1/history':
         return (status: 200, body: ok(<Object>[]));
-      case '/api/v1/shipment-movement/s1/delivery-failed':
+      case '/api/v1/shipment-movement/s1/undelivered':
         fails.add(r);
         final body = r.data as Map;
-        final n = attempts.length + 1;
-        final attempt = _attempt(n, body['reason'] as String, remarks: body['remarks'] as String?);
+        final n = ((undelivered?['attempts'] as int?) ?? 0) + 1;
+        final after = _undelivered(n, body['reason'] as String, note: body['note'] as String?);
         if (!failTimesOut || failLands) {
-          attempts.add(attempt);
-          status = n >= 3 ? 'RETURNED' : 'IN_SCAN';
+          undelivered = after;
+          status = 'IN_SCAN';
         }
         if (failTimesOut) throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
-        return (status: 200, body: ok(attempt));
+        return (status: 200, body: ok(_shipment(status: 'IN_SCAN', undelivered: after)));
       default:
         return (status: 200, body: ok(null));
     }
   }
 }
 
-Map<String, dynamic> _attempt(int n, String reason, {String? remarks}) => {
-  'id': 'att-$n',
-  'shipmentId': 's1',
-  'attemptNo': n,
-  'maxAttempts': 3,
-  'reason': reason,
-  'remarks': remarks,
-  'outcome': n >= 3 ? 'RTO' : 'RETRY',
-  'drsNumber': 'DRS-7',
-  'attemptedAt': '2026-10-23T10:15:00Z',
-};
-
-Future<void> _failWith(WidgetTester tester, String reason, {String? remarks}) async {
+Future<void> _failWith(WidgetTester tester, String reason, {String? note}) async {
   await tester.ensureVisible(find.text('Could not deliver?'));
   await tester.tap(find.text('Could not deliver?'));
   await tester.pumpAndSettle();
   await tester.tap(find.text(reason));
   await tester.pumpAndSettle();
-  if (remarks != null) await tester.enterText(find.byType(TextField).last, remarks);
+  if (note != null) await tester.enterText(find.byType(TextField).last, note);
   await tester.tap(find.text('Continue'));
   await tester.pumpAndSettle();
 }
 
-Future<void> _open(WidgetTester tester, _Server server, {String route = '/pod?shipmentId=s1'}) async {
+Future<void> _open(
+  WidgetTester tester,
+  _Server server, {
+  String route = '/pod?shipmentId=s1',
+  PodFix? fix,
+  Future<PodFix?> Function()? locate,
+  DateTime Function()? clock,
+  Uint8List? photo,
+  Future<Uint8List> Function(Uint8List jpeg, List<String> lines)? stamp,
+}) async {
   tester.view.physicalSize = const Size(420, 1400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -142,7 +160,11 @@ Future<void> _open(WidgetTester tester, _Server server, {String route = '/pod?sh
         }),
         tokenSourceProvider.overrideWith((ref) => ref.watch(authControllerProvider.notifier)),
         // A tiny JPEG stand-in instead of opening the camera.
-        podImagePickerProvider.overrideWithValue((_) async => _pngPixel),
+        podImagePickerProvider.overrideWithValue((_) async => photo ?? _jpegPhoto),
+        podLocationProvider.overrideWithValue(locate ?? () async => fix),
+        podClockProvider.overrideWithValue(clock ?? () => DateTime.utc(2026, 12, 1, 10, 15, 30)),
+        // Isolates do not finish under the widget-test fake clock: stamp inline.
+        podStampRunnerProvider.overrideWithValue(stamp ?? (jpeg, lines) async => burnStamp(jpeg, lines)),
       ],
       child: const BranchOpsApp(),
     ),
@@ -161,6 +183,235 @@ Future<void> _complete(WidgetTester tester) async {
 }
 
 void main() {
+  group('capture fix and feedback', () {
+    const warm = PodFix(lat: 1, lng: 2, accuracyM: 3);
+    const fresh = PodFix(lat: 10, lng: 20, accuracyM: 5);
+
+    Future<Map<String, String>> takeAndUpload(WidgetTester tester, _Server server) async {
+      await tester.tap(find.text('Take photo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Upload POD'));
+      await tester.pumpAndSettle();
+      return Map.fromEntries((server.uploads.single.data as FormData).fields);
+    }
+
+    testWidgets('warm-up fix older than 2 minutes is replaced by a fresh request', (tester) async {
+      var now = DateTime.utc(2026, 12, 1, 10);
+      var calls = 0;
+      final server = _Server(roles: ['DELIVERY_PERSON']);
+      await _open(tester, server, clock: () => now, locate: () async => ++calls == 1 ? warm : fresh);
+      expect(calls, 1, reason: 'warm-up at open');
+      now = now.add(const Duration(minutes: 3));
+      final f = await takeAndUpload(tester, server);
+      expect(calls, 2);
+      expect(f['latitude'], '10.0');
+    });
+
+    testWidgets('missing warm-up fix is requested again at capture', (tester) async {
+      var calls = 0;
+      final server = _Server(roles: ['DELIVERY_PERSON']);
+      await _open(tester, server, locate: () async => ++calls == 1 ? null : fresh);
+      final f = await takeAndUpload(tester, server);
+      expect(calls, 2);
+      expect(f['locationAvailable'], 'true');
+      expect(f['latitude'], '10.0');
+    });
+
+    testWidgets('fresh warm-up fix is reused, no second request', (tester) async {
+      var calls = 0;
+      final server = _Server(roles: ['DELIVERY_PERSON']);
+      await _open(tester, server, locate: () async => ++calls == 1 ? warm : fresh);
+      final f = await takeAndUpload(tester, server);
+      expect(calls, 1);
+      expect(f['latitude'], '1.0');
+    });
+
+    testWidgets('other roles start no location at open, only at camera tap', (tester) async {
+      var calls = 0;
+      final server = _Server();
+      await _open(
+        tester,
+        server,
+        locate: () async {
+          calls++;
+          return null;
+        },
+      );
+      expect(calls, 0);
+      await takeAndUpload(tester, server);
+      expect(calls, 1);
+    });
+
+    testWidgets('while the location is pending: progress shows and buttons are disabled', (tester) async {
+      final c = Completer<PodFix?>();
+      final server = _Server();
+      await _open(tester, server, locate: () => c.future);
+      await tester.tap(find.text('Take photo'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Getting location…'), findsOneWidget);
+      expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Take photo')).onPressed, isNull);
+      expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Gallery')).onPressed, isNull);
+      c.complete(null);
+      await tester.pumpAndSettle();
+      expect(find.text('Getting location…'), findsNothing);
+      expect(find.text('Retake'), findsOneWidget);
+    });
+
+    testWidgets('unreadable photo is not kept or uploaded as a capture', (tester) async {
+      final server = _Server();
+      await _open(tester, server, photo: Uint8List.fromList([1, 2, 3]));
+      await tester.tap(find.text('Take photo'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Photo could not be processed'), findsOneWidget);
+      expect(find.text('Take photo'), findsOneWidget, reason: 'no photo kept');
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Upload POD')).onPressed, isNull);
+      await tester.pump(const Duration(seconds: 5));
+    });
+  });
+
+  group('capture robustness', () {
+    testWidgets('a stamp failure other than FormatException clears the photo and asks for a retake', (tester) async {
+      final server = _Server(roles: ['DELIVERY_PERSON']);
+      await _open(tester, server, stamp: (_, _) async => throw RangeError('truncated JPEG'));
+      await tester.tap(find.text('Take photo'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Photo could not be processed. Retake it.'), findsOneWidget);
+      expect(find.text('Take photo'), findsOneWidget, reason: 'no photo kept');
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Upload POD')).onPressed, isNull);
+      await tester.pump(const Duration(seconds: 5));
+      expect(server.uploads, isEmpty);
+    });
+
+    testWidgets('AWB field and scan are disabled while a capture runs', (tester) async {
+      final c = Completer<PodFix?>();
+      final server = _Server();
+      await _open(tester, server, route: '/pod', locate: () => c.future);
+      final awb = find.widgetWithText(TextField, 'AWB of the delivered shipment');
+      await tester.enterText(awb, 'AWB1');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Take photo'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Getting location…'), findsOneWidget);
+      expect(tester.widget<TextField>(awb).enabled, isFalse);
+      expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.qr_code_scanner)).onPressed, isNull);
+      c.complete(null);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(awb).enabled, isTrue);
+      expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.qr_code_scanner)).onPressed, isNotNull);
+      expect(find.text('Retake'), findsOneWidget);
+    });
+
+    testWidgets('a location fix arriving after the page is closed does not touch ref', (tester) async {
+      final c = Completer<PodFix?>();
+      final server = _Server(roles: ['DELIVERY_PERSON']);
+      await _open(tester, server, locate: () => c.future);
+      final container = ProviderScope.containerOf(tester.element(find.byType(BranchOpsApp)));
+      container.read(routerProvider).pop();
+      await tester.pumpAndSettle();
+      expect(find.text('Proof of Delivery'), findsNothing);
+      c.complete(const PodFix(lat: 1, lng: 2, accuracyM: 3));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('delivery person POD must be taken in the app', () {
+    testWidgets('a POD on file without capturedAt is not ready: prompt to take the photo', (tester) async {
+      final server = _Server(roles: ['DELIVERY_PERSON'], existingPod: {'id': 'pod-0', 'verificationStatus': 'PASS'});
+      await _open(tester, server);
+      expect(find.text('Complete delivery'), findsNothing);
+      expect(find.textContaining('not taken in the app'), findsOneWidget);
+      expect(find.text('Take photo'), findsOneWidget);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('an app POD (with capturedAt) is ready', (tester) async {
+      final server = _Server(
+        roles: ['DELIVERY_PERSON'],
+        existingPod: {'id': 'pod-0', 'verificationStatus': 'PENDING', 'capturedAt': '2026-12-01T10:15:30Z'},
+      );
+      await _open(tester, server);
+      expect(find.text('Complete delivery'), findsOneWidget);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('office roles still reuse a POD without capturedAt', (tester) async {
+      final server = _Server(existingPod: {'id': 'pod-0', 'verificationStatus': 'PASS'});
+      await _open(tester, server);
+      expect(find.text('Complete delivery'), findsOneWidget);
+      expect(find.textContaining('not taken in the app'), findsNothing);
+      await tester.pumpAndSettle();
+    });
+  });
+
+  testWidgets('camera upload sends capture fields with the fix', (tester) async {
+    final server = _Server(roles: ['DELIVERY_PERSON']);
+    await _open(tester, server, fix: const PodFix(lat: 12.9716, lng: 77.5946, accuracyM: 12));
+    await tester.tap(find.text('Take photo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Upload POD'));
+    await tester.pumpAndSettle();
+
+    final fields = Map.fromEntries((server.uploads.single.data as FormData).fields);
+    expect(fields['capturedAt'], '2026-12-01T10:15:30.000Z');
+    expect(fields['latitude'], '12.9716');
+    expect(fields['longitude'], '77.5946');
+    expect(fields['accuracyM'], '12');
+    expect(fields['locationAvailable'], 'true');
+  });
+
+  testWidgets('camera upload without a fix still sends capturedAt, locationAvailable=false', (tester) async {
+    final server = _Server(roles: ['DELIVERY_PERSON']);
+    await _open(tester, server);
+    await tester.tap(find.text('Take photo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Upload POD'));
+    await tester.pumpAndSettle();
+
+    final fields = Map.fromEntries((server.uploads.single.data as FormData).fields);
+    expect(fields['capturedAt'], '2026-12-01T10:15:30.000Z');
+    expect(fields['locationAvailable'], 'false');
+    expect(fields.containsKey('latitude'), isFalse);
+    expect(fields.containsKey('longitude'), isFalse);
+    expect(fields.containsKey('accuracyM'), isFalse);
+  });
+
+  testWidgets('delivery person sees no Gallery button', (tester) async {
+    await _open(tester, _Server(roles: ['DELIVERY_PERSON']));
+    expect(find.text('Take photo'), findsOneWidget);
+    expect(find.text('Gallery'), findsNothing);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('other roles keep Gallery; gallery upload sends no capture fields', (tester) async {
+    final server = _Server();
+    await _open(tester, server, fix: const PodFix(lat: 1, lng: 2, accuracyM: 3));
+    await tester.tap(find.text('Gallery'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Upload POD'));
+    await tester.pumpAndSettle();
+
+    final fields = Map.fromEntries((server.uploads.single.data as FormData).fields);
+    for (final k in ['capturedAt', 'latitude', 'longitude', 'accuracyM', 'locationAvailable']) {
+      expect(fields.containsKey(k), isFalse, reason: k);
+    }
+  });
+
+  testWidgets('server 400 on deliver shows its message', (tester) async {
+    const msg = 'Upload the POD photo from the app before marking BK-1 delivered.';
+    final server = _Server(
+      roles: ['DELIVERY_PERSON'],
+      existingPod: {'id': 'pod-0', 'verificationStatus': 'PENDING', 'capturedAt': '2026-12-01T10:15:30Z'},
+      deliverRefusal: msg,
+    );
+    await _open(tester, server);
+    await _complete(tester);
+    expect(find.textContaining(msg), findsOneWidget);
+  });
+
   testWidgets('shipment not out for delivery cannot get a POD', (tester) async {
     await _open(tester, _Server(status: 'IN_SCAN'));
     expect(find.textContaining('POD is only for shipments out for delivery'), findsOneWidget);
@@ -245,12 +496,12 @@ void main() {
   });
 
   group('failed delivery', () {
-    testWidgets('OTHER needs remarks; attempt 1 goes back for the next DRS', (tester) async {
+    testWidgets('OTHER needs a note; attempt 1 goes back for the next DRS', (tester) async {
       final server = _Server();
       await _open(tester, server);
 
       await _failWith(tester, 'Other');
-      expect(find.text('Add remarks for "Other".'), findsOneWidget);
+      expect(find.text('Add a note for "Other".'), findsOneWidget);
       expect(server.fails, isEmpty);
 
       await tester.enterText(find.byType(TextField).last, 'Gate locked');
@@ -261,8 +512,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(server.fails, hasLength(1));
-      expect(server.fails.single.data, {'reason': 'OTHER', 'remarks': 'Gate locked'});
-      expect(find.text('Attempt 1 of 3 recorded'), findsOneWidget);
+      expect(server.fails.single.data, {'reason': 'OTHER', 'note': 'Gate locked'});
+      expect(server.fails.single.path, '/api/v1/shipment-movement/s1/undelivered');
+      expect(find.text('Attempt 1 recorded'), findsOneWidget);
+      expect(find.textContaining('back at the branch for the next DRS'), findsOneWidget);
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
       expect(find.text('Proof of Delivery'), findsNothing, reason: 'POD screen closes, nothing left to do');
@@ -271,28 +524,28 @@ void main() {
     testWidgets('cancel at confirm records nothing', (tester) async {
       final server = _Server();
       await _open(tester, server);
-      await _failWith(tester, 'Customer refused');
+      await _failWith(tester, 'Receiver refused');
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(server.fails, isEmpty);
     });
 
-    testWidgets('third attempt returns the shipment to origin', (tester) async {
-      final server = _Server(attempts: [_attempt(1, 'CUSTOMER_UNAVAILABLE'), _attempt(2, 'ADDRESS_NOT_FOUND')]);
+    testWidgets('third attempt flags the shipment for return', (tester) async {
+      final server = _Server(undelivered: _undelivered(2, 'ADDRESS_INCORRECT', open: false));
       await _open(tester, server);
-      await _failWith(tester, 'Customer refused');
+      await _failWith(tester, 'Receiver refused');
       await tester.tap(find.text('Record'));
       await tester.pumpAndSettle();
 
-      expect(server.fails.single.data, {'reason': 'CUSTOMER_REFUSED', 'remarks': null});
-      expect(find.text('Returned to origin'), findsOneWidget);
-      expect(find.textContaining('after 3 failed attempts'), findsOneWidget);
+      expect(server.fails.single.data, {'reason': 'REFUSED', 'note': null});
+      expect(find.text('Attempt 3 recorded'), findsOneWidget);
+      expect(find.textContaining('due for return'), findsOneWidget);
     });
 
     testWidgets('answer lost and not recorded: says not confirmed, no auto-retry', (tester) async {
       final server = _Server(failTimesOut: true, failLands: false);
       await _open(tester, server);
-      await _failWith(tester, 'Payment not ready');
+      await _failWith(tester, 'COD amount not ready');
       await tester.tap(find.text('Record'));
       await tester.pumpAndSettle();
 
@@ -304,32 +557,26 @@ void main() {
     testWidgets('answer lost but recorded: reads attempts back, shows the result once', (tester) async {
       final server = _Server(failTimesOut: true);
       await _open(tester, server);
-      await _failWith(tester, 'Customer asked to reschedule');
+      await _failWith(tester, 'Receiver asked to deliver later');
       await tester.tap(find.text('Record'));
       await tester.pumpAndSettle();
 
       expect(server.fails, hasLength(1));
-      expect(find.text('Attempt 1 of 3 recorded'), findsOneWidget);
+      expect(find.text('Attempt 1 recorded'), findsOneWidget);
       expect(find.text('Not confirmed'), findsNothing);
     });
   });
 
-  testWidgets('shipment detail lists delivery attempts from the server', (tester) async {
+  testWidgets('shipment detail shows the failed-attempt count and last reason', (tester) async {
     final server = _Server(
-      status: 'RETURNED',
-      attempts: [
-        _attempt(1, 'CUSTOMER_UNAVAILABLE'),
-        _attempt(2, 'OTHER', remarks: 'Shop closed'),
-        _attempt(3, 'CUSTOMER_REFUSED'),
-      ],
+      status: 'IN_SCAN',
+      undelivered: _undelivered(3, 'OTHER', note: 'Shop closed'),
     );
     await _open(tester, server, route: '/shipments/s1');
 
     await tester.scrollUntilVisible(find.text('Delivery attempts'), 200, scrollable: find.byType(Scrollable).first);
-    expect(find.text('Attempt 1 of 3: Customer not available'), findsOneWidget);
-    expect(find.text('Attempt 2 of 3: Other'), findsOneWidget);
+    expect(find.text('3 failed attempts · last: Other'), findsOneWidget);
     expect(find.textContaining('Shop closed'), findsOneWidget);
-    expect(find.text('Attempt 3 of 3: Customer refused'), findsOneWidget);
-    expect(find.textContaining('Returned to origin'), findsOneWidget);
+    expect(find.textContaining('Due for return'), findsOneWidget);
   });
 }

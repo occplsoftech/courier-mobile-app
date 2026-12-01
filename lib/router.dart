@@ -48,7 +48,14 @@ const _routePermissions = {
   '/pod': Permissions.deliveryUpload,
 };
 
+/// A delivery person's whole app: Home, their run, a shipment, and POD capture.
+/// Failed-attempt recording is a sheet on the run page, not a route.
+const _deliveryPersonRoutes = ['/home', '/drs/run', '/pod'];
+
 bool _allowed(Session session, String location) {
+  if (session.isDeliveryPerson) {
+    return _deliveryPersonRoutes.contains(location) || location.startsWith('/shipments/');
+  }
   for (final e in _routePermissions.entries) {
     if (location == e.key || location.startsWith('${e.key}/')) return session.can(e.value);
   }

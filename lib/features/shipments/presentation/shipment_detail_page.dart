@@ -106,7 +106,9 @@ class ShipmentViewBody extends ConsumerWidget {
     final paymentModes = ref.watch(paymentModesProvider).value ?? const [];
     final serviceTypes = ref.watch(serviceTypesProvider).value ?? const [];
     String? branch(String? id) => id == null ? null : branches[id]?.label;
-    final canSheets = ref.watch(sessionProvider)?.can(Permissions.manifestRead) ?? false;
+    final session = ref.watch(sessionProvider);
+    // A delivery person cannot open manifest sheets (the route redirects home).
+    final canSheets = (session?.can(Permissions.manifestRead) ?? false) && !(session?.isDeliveryPerson ?? false);
     String? option(List<Option> list, String? id) => list.where((o) => o.id == id).firstOrNull?.label;
 
     final timeline = _timeline(view, branch);
@@ -343,33 +345,31 @@ class ShipmentViewBody extends ConsumerWidget {
                 ),
             ],
           ),
-        if (view.attempts.isNotEmpty)
+        if (view.lastFailedAttempt case final a?)
           SectionCard(
             title: 'Delivery attempts',
             icon: Icons.event_repeat,
             color: AppColors.warning,
             children: [
-              for (final a in view.attempts)
-                ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    a.returnedToOrigin ? Icons.keyboard_return : Icons.event_repeat,
-                    color: a.returnedToOrigin ? AppColors.danger : AppColors.warning,
-                  ),
-                  title: Text(
-                    'Attempt ${a.attemptNo} of ${a.maxAttempts}: ${a.reasonLabel}',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: Text(
-                    [
-                      Fmt.dateTime(a.attemptedAt),
-                      ?a.drsNumber,
-                      if (a.returnedToOrigin) 'Returned to origin' else 'Back for next DRS',
-                      ?a.remarks,
-                    ].join(' · '),
-                  ),
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  a.returnDue ? Icons.keyboard_return : Icons.event_repeat,
+                  color: a.returnDue ? AppColors.danger : AppColors.warning,
                 ),
+                title: Text(
+                  '${a.attempts} failed ${a.attempts == 1 ? 'attempt' : 'attempts'} · last: ${a.reasonLabel}',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  [
+                    Fmt.dateTime(a.attemptedAt),
+                    if (a.returnDue) 'Due for return' else if (a.open) 'Back for next DRS',
+                    ?a.note,
+                  ].join(' · '),
+                ),
+              ),
             ],
           ),
         SectionCard(

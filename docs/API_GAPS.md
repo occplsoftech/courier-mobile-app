@@ -6,6 +6,20 @@ until approved.
 **2026-10-24:** G4, G9, G10 and G12 are built in `itshubhamrk-eng/courier-management-backend` PR #3 (branch
 `claude/mobile-backend-gaps`). The app is wired to them but checked against test fakes only, since that PR is not deployed yet.
 
+**2026-12-01: the app targets `occplsoftech/courier-service`** (deployed at `https://courier.dev.occplsoftech.com`). That
+PR never reached courier-service, so the app was adapted instead of porting it:
+
+- G9/G10 booking preview: courier-service answers 405; the existing fallback shows an estimate from
+  `/pricing/calculate` + `/district-level-freight/calculate`.
+- G12 failed delivery: uses courier-service's own `POST /shipment-movement/{id}/undelivered {reason, note}` and its
+  reasons. No attempt list exists; shipment detail shows `ShipmentResponse.undelivered` (count, last reason, return due).
+  DRS runs have no `failedCount` on courier-service, so the "n failed" chip does not appear.
+- G4 driver / partner pickers: courier-service keeps `GET /users` to managers and `USER_READ`; other roles see
+  "Your role cannot list staff". Grant `USER_READ` to staff who dispatch.
+- Vendor dashboard: courier-service has no `GET /pdp-dashboard`; the vendor home shows its actions without figures.
+- Mobile-number login: courier-service matches the number exactly as stored (`users.mobile` only). Users must type it
+  the way it was saved, and accounts with the number only in `users.phone` cannot sign in by mobile.
+
 | # | Gap | Impact on app | Proposal |
 |---|---|---|---|
 | G1 | No PDF / print endpoint for shipment label, loading sheet, THC, DRS. Web builds them in the browser (`window.print`). | Phase 7 documents | **A:** build PDFs in the app from API data (`pdf` package), no backend change. **B:** add `GET …/{id}/pdf` endpoints so web and mobile share one template. |

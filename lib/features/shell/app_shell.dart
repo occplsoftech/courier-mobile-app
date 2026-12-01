@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import 'app_drawer.dart';
 import 'branch_header.dart';
+import '../auth/application/auth_controller.dart';
 import '../vendor/data/vendor_repository.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/ui.dart';
@@ -23,7 +24,8 @@ class AppShell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final vendor = ref.watch(isVendorProvider);
+    final deliveryPerson = ref.watch(sessionProvider.select((s) => s?.isDeliveryPerson ?? false));
+    final vendor = !deliveryPerson && ref.watch(isVendorProvider);
     final tabs = vendor ? _vendorTabs : _branchTabs;
     final selected = tabs.indexOf(shell.currentIndex);
     final destinations = [
@@ -42,16 +44,19 @@ class AppShell extends ConsumerWidget {
       drawerScrimColor: AppColors.scrim,
       body: shell,
       // Bottom bar on every screen size, tablets included.
-      bottomNavigationBar: NavigationBar(
-        // A screen outside the bar (e.g. Manifests opened from a link) leaves no tab lit.
-        selectedIndex: selected < 0 ? 0 : selected,
-        indicatorColor: selected < 0 ? Colors.transparent : null,
-        onDestinationSelected: go,
-        destinations: [
-          for (final (icon, selectedIcon, label) in destinations)
-            NavigationDestination(icon: Icon(icon), selectedIcon: Icon(selectedIcon), label: label),
-        ],
-      ),
+      // A delivery person's shell shows Home only: nothing to switch to, so no bar.
+      bottomNavigationBar: deliveryPerson
+          ? null
+          : NavigationBar(
+              // A screen outside the bar (e.g. Manifests opened from a link) leaves no tab lit.
+              selectedIndex: selected < 0 ? 0 : selected,
+              indicatorColor: selected < 0 ? Colors.transparent : null,
+              onDestinationSelected: go,
+              destinations: [
+                for (final (icon, selectedIcon, label) in destinations)
+                  NavigationDestination(icon: Icon(icon), selectedIcon: Icon(selectedIcon), label: label),
+              ],
+            ),
     );
   }
 }

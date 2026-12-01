@@ -91,6 +91,24 @@ void main() {
     expect(find.text('Generate DRS'), findsWidgets);
   });
 
+  testWidgets('server without /pdp-dashboard (courier-service): actions show, figures hidden', (t) async {
+    final base = server();
+    await pumpSignedInApp(
+      t,
+      (r) async => r.path == '/api/v1/pdp-dashboard'
+          ? (status: 404, body: errorBody('Endpoint not found', code: 'ENDPOINT_NOT_FOUND'))
+          : base(r),
+      roles: const ['BRANCH_MANAGER'],
+      permissions: _perms,
+    );
+
+    expect(find.text('Quick actions'), findsOneWidget);
+    expect(find.text('Pickups'), findsWidgets);
+    expect(find.text('EARNED THIS MONTH'), findsNothing);
+    expect(find.text('Open pickups'), findsNothing);
+    expect(find.textContaining('1 new pickup(s) waiting'), findsOneWidget);
+  });
+
   testWidgets('branch login is unchanged', (t) async {
     await pumpSignedInApp(
       t,

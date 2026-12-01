@@ -1,0 +1,190 @@
+import 'package:branch_ops/router.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'support/fakes.dart';
+
+const _perms = [
+  'COMPANY_READ',
+  'BRANCH_READ',
+  'MENU_READ',
+  'SHIPMENT_READ',
+  'MANIFEST_READ',
+  'DELIVERY_READ',
+  'DELIVERY_DELIVER',
+  'DELIVERY_UPLOAD',
+  'TRACKING_CREATE',
+  'DASHBOARD_READ',
+];
+
+String _day(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+void main() {
+  late List<RequestOptions> seen;
+
+  FakeHandler server({List<Map<String, dynamic>>? runs}) {
+    seen = [];
+    final today = DateTime.now();
+    final yesterday = today.subtract(const Duration(days: 1));
+    final list =
+        runs ??
+        [
+          {
+            'deliveryUserId': 'u-1',
+            'deliveryBranchId': 'branch-1',
+            'runDate': _day(today),
+            'drsNumber': 'DRS-001',
+            'shipmentCount': 5,
+            'deliveredCount': 2,
+            'pendingCount': 3,
+            'coLoaderId': null,
+          },
+          {
+            'deliveryUserId': 'u-1',
+            'deliveryBranchId': 'branch-1',
+            'runDate': _day(yesterday),
+            'drsNumber': 'DRS-000',
+            'shipmentCount': 4,
+            'deliveredCount': 4,
+            'pendingCount': 0,
+          },
+        ];
+    return (r) async {
+      seen.add(r);
+      return switch (r.path) {
+        '/api/v1/me/drs' => (status: 200, body: ok(list)),
+        '/api/v1/me/thc' => (
+          status: 200,
+          body: ok([
+            {
+              'id': 'm-1',
+              'manifestNumber': 'THC-77',
+              'destinationCity': 'Pune',
+              'status': 'DISPATCHED',
+              'dispatchedAt': '2026-12-01T05:00:00Z',
+              'shipmentCount': 12,
+            },
+          ]),
+        ),
+        '/api/v1/shipment-movement/drs/detail' => (
+          status: 200,
+          body: ok({
+            'drsNumber': 'DRS-001',
+            'shipments': [
+              {'shipmentId': 's-1', 'trackingNumber': 'AWB1', 'status': 'OUT_FOR_DELIVERY', 'receiverName': 'Asha'},
+            ],
+          }),
+        ),
+        '/api/v1/branches/directory' => (
+          status: 200,
+          body: ok({
+            'content': [
+              {'id': 'branch-1', 'branchCode': 'KOP', 'branchName': 'Kolhapur', 'branchType': 'BRANCH'},
+            ],
+          }),
+        ),
+        _ => (status: 200, body: ok(null)),
+      };
+    };
+  }
+
+  testWidgets('home lists own runs and opens run', (t) async {
+    await pumpSignedInApp(t, server(), roles: const ['DELIVERY_PERSON'], permissions: _perms);
+
+    expect(find.text("Today's runs"), findsOneWidget);
+    expect(find.text('DRS-001'), findsOneWidget);
+    expect(find.text('DRS-000'), findsOneWidget);
+    final req = seen.firstWhere((r) => r.path == '/api/v1/me/drs');
+    expect(req.queryParameters['date'], _day(DateTime.now()));
+    expect(find.text('Home'), findsNothing, reason: 'no bottom bar for a delivery person');
+    expect(find.text('Bookings'), findsNothing);
+
+    await t.tap(find.text('DRS-000'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    final yesterday = _day(DateTime.now().subtract(const Duration(days: 1)));
+    final drsRun = seen.firstWhere((r) => r.path == '/api/v1/shipment-movement/drs/detail');
+    expect(drsRun.queryParameters['runDate'], yesterday, reason: "opens the run's own date");
+    expect(drsRun.queryParameters['deliveryUserId'], 'u-1');
+  });
+
+  testWidgets('THCs read-only', (t) async {
+    await pumpSignedInApp(t, server(), roles: const ['DELIVERY_PERSON'], permissions: _perms);
+
+    expect(find.text('My THCs'), findsOneWidget);
+    await t.scrollUntilVisible(find.text('THC-77'), 100);
+    expect(find.text('THC-77'), findsOneWidget);
+    expect(find.textContaining('Pune'), findsOneWidget);
+    expect(
+      find.ancestor(of: find.text('THC-77'), matching: find.byType(InkWell)),
+      findsNothing,
+      reason: 'no tap target',
+    );
+    final before = seen.length;
+    await t.tap(find.text('THC-77'));
+    await t.pump();
+    expect(seen.length, before);
+    expect(find.text('THC-77'), findsOneWidget);
+  });
+
+  testWidgets('no runs message', (t) async {
+    await pumpSignedInApp(
+      t,
+      server(runs: const []),
+      roles: const ['DELIVERY_PERSON'],
+      permissions: _perms,
+    );
+    expect(find.text('No runs assigned today'), findsOneWidget);
+  });
+
+  testWidgets('booking route redirects home', (t) async {
+    final c = await pumpSignedInApp(t, server(), roles: const ['DELIVERY_PERSON'], permissions: _perms);
+    c.read(routerProvider).go('/bookings');
+    await t.pumpAndSettle();
+    expect(c.read(routerProvider).state.matchedLocation, '/home');
+    c.read(routerProvider).go('/track');
+    await t.pumpAndSettle();
+    expect(c.read(routerProvider).state.matchedLocation, '/home');
+    c.read(routerProvider).go('/pod');
+    await t.pump();
+    expect(c.read(routerProvider).state.matchedLocation, '/pod');
+  });
+
+  testWidgets('branch manager home unchanged', (t) async {
+    await pumpSignedInApp(
+      t,
+      server(),
+      roles: const ['BRANCH_MANAGER'],
+      permissions: const ['DASHBOARD_READ', 'SHIPMENT_READ', 'SHIPMENT_CREATE'],
+    );
+    expect(find.text("Today's runs"), findsNothing);
+    expect(find.text('Bookings'), findsWidgets);
+  });
+
+  testWidgets('drawer shows only Home, Upload POD and Sign out', (t) async {
+    await pumpSignedInApp(t, server(), roles: const ['DELIVERY_PERSON'], permissions: _perms);
+    await t.tap(find.byTooltip('Menu'));
+    await t.pumpAndSettle();
+    expect(find.text('Upload POD'), findsOneWidget);
+    expect(find.text('Sign out'), findsOneWidget);
+    for (final gone in [
+      'Shipment Search',
+      'Track Shipment',
+      'Manifest Create',
+      'Manifest Receive (In-scan)',
+      'Delivery',
+    ]) {
+      expect(find.text(gone), findsNothing, reason: gone);
+    }
+    expect(find.text('FINANCE'), findsNothing);
+  });
+
+  testWidgets('run page offers POD and Could not deliver for an out-for-delivery row', (t) async {
+    await pumpSignedInApp(t, server(), roles: const ['DELIVERY_PERSON'], permissions: _perms);
+    await t.tap(find.text('DRS-001'));
+    await t.pumpAndSettle();
+    expect(find.text('POD'), findsOneWidget);
+    expect(find.text('Could not deliver'), findsOneWidget);
+  });
+}

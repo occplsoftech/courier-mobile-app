@@ -346,13 +346,19 @@ class PodInfo {
   );
 }
 
-/// Why a delivery attempt failed (`DeliveryFailureReason`). [other] needs remarks.
+/// Why a delivery attempt failed (courier-service `UndeliveredReason`). [other] needs a note.
 enum FailureReason {
-  customerRefused('CUSTOMER_REFUSED', 'Customer refused'),
-  addressNotFound('ADDRESS_NOT_FOUND', 'Address not found'),
-  customerUnavailable('CUSTOMER_UNAVAILABLE', 'Customer not available'),
-  rescheduleRequested('RESCHEDULE_REQUESTED', 'Customer asked to reschedule'),
-  paymentNotReady('PAYMENT_NOT_READY', 'Payment not ready'),
+  receiverNotAvailable('RECEIVER_NOT_AVAILABLE', 'Receiver not available'),
+  addressIncorrect('ADDRESS_INCORRECT', 'Address wrong or incomplete'),
+  refused('REFUSED', 'Receiver refused'),
+  premisesClosed('PREMISES_CLOSED', 'Premises closed'),
+  rescheduleRequested('RESCHEDULE_REQUESTED', 'Receiver asked to deliver later'),
+  codNotReady('COD_NOT_READY', 'COD amount not ready'),
+  customerInstruction('CUSTOMER_INSTRUCTION', "As per the customer's instruction"),
+  hold('HOLD', 'On hold'),
+  misroute('MISROUTE', 'Misrouted'),
+  noService('NO_SERVICE', 'No service'),
+  shifted('SHIFTED', 'Receiver shifted'),
   other('OTHER', 'Other');
 
   const FailureReason(this.code, this.label);
@@ -360,42 +366,59 @@ enum FailureReason {
   final String code;
   final String label;
 
+  /// The server caps the note at 255 characters.
+  static const maxNoteLength = 255;
+
   static String labelOf(String? code) =>
       values.where((r) => r.code == code).firstOrNull?.label ?? (code ?? 'Unknown reason');
 }
 
-/// One failed delivery attempt (`DeliveryAttemptResponse`).
+/// The shipment's last failed delivery attempt (`ShipmentResponse.undelivered`).
+/// The server keeps a count and the latest attempt only, not a list.
 class DeliveryAttempt {
   const DeliveryAttempt({
-    required this.attemptNo,
-    required this.maxAttempts,
+    required this.attempts,
     this.reason,
-    this.remarks,
-    this.outcome,
-    this.drsNumber,
+    this.serverReasonLabel,
+    this.note,
     this.attemptedAt,
+    this.open = false,
+    this.returnDue = false,
   });
 
-  final int attemptNo;
-  final int maxAttempts;
+  /// Failed attempts so far, this one included.
+  final int attempts;
   final String? reason;
-  final String? remarks;
-
-  /// RETRY: back at the branch for the next DRS. RTO: shipment RETURNED.
-  final String? outcome;
-  final String? drsNumber;
+  final String? serverReasonLabel;
+  final String? note;
   final DateTime? attemptedAt;
 
-  bool get returnedToOrigin => outcome == 'RTO';
-  String get reasonLabel => FailureReason.labelOf(reason);
+  /// Still waiting for someone to send it out again, deliver or return it.
+  final bool open;
+
+  /// [returnDueAfter] attempts reached: staff should return it. Nothing returns by itself.
+  final bool returnDue;
+
+  /// Mirrors courier-service `Shipment.RETURN_DUE_AFTER_ATTEMPTS`.
+  static const returnDueAfter = 3;
+
+  String get reasonLabel => serverReasonLabel ?? FailureReason.labelOf(reason);
 
   factory DeliveryAttempt.fromJson(Map<String, dynamic> j) => DeliveryAttempt(
-    attemptNo: jInt(j['attemptNo']) ?? 0,
-    maxAttempts: jInt(j['maxAttempts']) ?? 0,
+    attempts: jInt(j['attempts']) ?? 0,
     reason: jStr(j['reason']),
-    remarks: jStr(j['remarks']),
-    outcome: jStr(j['outcome']),
-    drsNumber: jStr(j['drsNumber']),
-    attemptedAt: jTime(j['attemptedAt']),
+    serverReasonLabel: jStr(j['reasonLabel']),
+    note: jStr(j['note']),
+    attemptedAt: jTime(j['at']),
+    open: j['open'] == true,
+    returnDue: j['returnDue'] == true,
   );
+
+  /// Null when the shipment has never failed a delivery.
+  static DeliveryAttempt? ofShipment(ShipmentDetail s) {
+    final u = s.raw['undelivered'];
+    if (u is! Map) return null;
+    final a = DeliveryAttempt.fromJson(jMap(u));
+    return a.attempts > 0 ? a : null;
+  }
 }
