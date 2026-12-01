@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -56,6 +57,8 @@ class _PodPageState extends ConsumerState<PodPage> {
   Uint8List? _photo;
   PodCapture? _capture;
   Future<PodFix?>? _fix;
+  DateTime? _fixAt;
+  String? _capturing;
   double? _progress;
   bool _uploading = false;
 
@@ -65,8 +68,6 @@ class _PodPageState extends ConsumerState<PodPage> {
   @override
   void initState() {
     super.initState();
-    // Start the GPS wait now so the fix is usually ready when the photo is taken.
-    _fix = ref.read(podLocationProvider)();
     if (widget.shipmentId != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _load(byId: widget.shipmentId));
     }
@@ -89,9 +90,12 @@ class _PodPageState extends ConsumerState<PodPage> {
       _pod = null;
       _photo = null;
       _capture = null;
+      _fix = null;
+      _fixAt = null;
       _replacing = false;
       _signature.clear();
     });
+    if (ref.read(sessionProvider)?.isDeliveryPerson ?? false) unawaited(_requestFix());
     try {
       final repo = ref.read(shipmentRepositoryProvider);
       final s = byId != null ? await repo.byId(byId) : await repo.byAwb(awb!);
@@ -123,7 +127,28 @@ class _PodPageState extends ConsumerState<PodPage> {
     }
   }
 
+  /// Asks for a location fix and remembers when it arrived.
+  Future<PodFix?> _requestFix() {
+    _fixAt = null;
+    return _fix = ref.read(podLocationProvider)().then((f) {
+      if (f != null) _fixAt = ref.read(podClockProvider)();
+      return f;
+    });
+  }
+
+  /// The warm-up fix when it is fresh, else a new request with the full wait.
+  Future<PodFix?> _freshFix() async {
+    final warm = _fix;
+    if (warm != null) {
+      final f = await warm;
+      final at = _fixAt;
+      if (f != null && at != null && ref.read(podClockProvider)().difference(at) < podFixMaxAge) return f;
+    }
+    return _requestFix();
+  }
+
   Future<void> _pick(ImageSource source) async {
+    if (_capturing != null) return;
     final bytes = await ref.read(podImagePickerProvider)(source);
     if (bytes == null || !mounted) return;
     if (source != ImageSource.camera) {
@@ -134,20 +159,31 @@ class _PodPageState extends ConsumerState<PodPage> {
       return;
     }
     final capturedAt = ref.read(podClockProvider)();
-    final fix = await (_fix ??= ref.read(podLocationProvider)());
-    if (!mounted) return;
-    final capture = PodCapture(capturedAt: capturedAt, fix: fix);
-    final tracking = _shipment?.trackingNumber ?? '';
-    Uint8List photo;
+    setState(() => _capturing = 'Getting location…');
     try {
-      photo = burnStamp(bytes, podStampLines(capture, tracking));
-    } on Object {
-      photo = bytes; // unreadable image: the server still gets the capture fields
+      final fix = await _freshFix();
+      if (!mounted) return;
+      setState(() => _capturing = 'Stamping photo…');
+      final capture = PodCapture(capturedAt: capturedAt, fix: fix);
+      final photo = await ref.read(podStampRunnerProvider)(
+        bytes,
+        podStampLines(capture, _shipment?.trackingNumber ?? ''),
+      );
+      if (!mounted) return;
+      setState(() {
+        _photo = photo;
+        _capture = capture;
+      });
+    } on FormatException {
+      if (!mounted) return;
+      setState(() {
+        _photo = null;
+        _capture = null;
+      });
+      showFailure(context, const ApiException(ApiErrorKind.validation, 'Photo could not be processed. Retake it.'));
+    } finally {
+      if (mounted) setState(() => _capturing = null);
     }
-    setState(() {
-      _photo = photo;
-      _capture = capture;
-    });
   }
 
   Future<void> _upload() async {
@@ -403,7 +439,7 @@ class _PodPageState extends ConsumerState<PodPage> {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: _uploading ? null : () => _pick(ImageSource.camera),
+                    onPressed: _uploading || _capturing != null ? null : () => _pick(ImageSource.camera),
                     icon: const Icon(Icons.photo_camera_outlined),
                     label: Text(_photo == null ? 'Take photo' : 'Retake'),
                   ),
@@ -412,7 +448,7 @@ class _PodPageState extends ConsumerState<PodPage> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: _uploading ? null : () => _pick(ImageSource.gallery),
+                      onPressed: _uploading || _capturing != null ? null : () => _pick(ImageSource.gallery),
                       icon: const Icon(Icons.photo_library_outlined),
                       label: const Text('Gallery'),
                     ),
@@ -429,6 +465,12 @@ class _PodPageState extends ConsumerState<PodPage> {
           trailing: TextButton(onPressed: _signature.clear, child: const Text('Clear')),
           children: [SignaturePad(controller: _signature)],
         ),
+        if (_capturing != null) ...[
+          const LinearProgressIndicator(),
+          const SizedBox(height: 4),
+          Text(_capturing!, style: const TextStyle(fontSize: 12)),
+          const SizedBox(height: 8),
+        ],
         if (_progress != null) ...[
           LinearProgressIndicator(value: _progress),
           const SizedBox(height: 4),
@@ -436,7 +478,7 @@ class _PodPageState extends ConsumerState<PodPage> {
           const SizedBox(height: 8),
         ],
         FilledButton.icon(
-          onPressed: _photo == null || _uploading ? null : _upload,
+          onPressed: _photo == null || _uploading || _capturing != null ? null : _upload,
           icon: const Icon(Icons.cloud_upload_outlined),
           label: Text(_uploading ? 'Uploading…' : 'Upload POD'),
         ),

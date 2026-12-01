@@ -13,6 +13,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 
 import 'support/fakes.dart';
 
@@ -38,12 +39,8 @@ Map<String, dynamic> _undelivered(int attempts, String reason, {String? note, bo
   'returnDue': attempts >= 3,
 };
 
-/// Valid 1×1 PNG.
-final _pngPixel = Uint8List.fromList(const [
-  137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, //
-  137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 255, 255, 63, 0, 5, 254, 2, 254, 167, 53, 129, 132, 0, 0, 0, //
-  0, 73, 69, 78, 68, 174, 66, 96, 130,
-]);
+/// A real decodable photo (the hand-written 1x1 PNG above is not a valid image for the stamp).
+final _jpegPhoto = Uint8List.fromList(img.encodeJpg(img.Image(width: 600, height: 400)));
 
 class _Server {
   _Server({
@@ -139,6 +136,9 @@ Future<void> _open(
   _Server server, {
   String route = '/pod?shipmentId=s1',
   PodFix? fix,
+  Future<PodFix?> Function()? locate,
+  DateTime Function()? clock,
+  Uint8List? photo,
 }) async {
   tester.view.physicalSize = const Size(420, 1400);
   tester.view.devicePixelRatio = 1;
@@ -158,9 +158,11 @@ Future<void> _open(
         }),
         tokenSourceProvider.overrideWith((ref) => ref.watch(authControllerProvider.notifier)),
         // A tiny JPEG stand-in instead of opening the camera.
-        podImagePickerProvider.overrideWithValue((_) async => _pngPixel),
-        podLocationProvider.overrideWithValue(() async => fix),
-        podClockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 1, 10, 15, 30)),
+        podImagePickerProvider.overrideWithValue((_) async => photo ?? _jpegPhoto),
+        podLocationProvider.overrideWithValue(locate ?? () async => fix),
+        podClockProvider.overrideWithValue(clock ?? () => DateTime.utc(2026, 12, 1, 10, 15, 30)),
+        // Isolates do not finish under the widget-test fake clock: stamp inline.
+        podStampRunnerProvider.overrideWithValue((jpeg, lines) async => burnStamp(jpeg, lines)),
       ],
       child: const BranchOpsApp(),
     ),
@@ -179,6 +181,89 @@ Future<void> _complete(WidgetTester tester) async {
 }
 
 void main() {
+  group('capture fix and feedback', () {
+    const warm = PodFix(lat: 1, lng: 2, accuracyM: 3);
+    const fresh = PodFix(lat: 10, lng: 20, accuracyM: 5);
+
+    Future<Map<String, String>> takeAndUpload(WidgetTester tester, _Server server) async {
+      await tester.tap(find.text('Take photo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Upload POD'));
+      await tester.pumpAndSettle();
+      return Map.fromEntries((server.uploads.single.data as FormData).fields);
+    }
+
+    testWidgets('warm-up fix older than 2 minutes is replaced by a fresh request', (tester) async {
+      var now = DateTime.utc(2026, 12, 1, 10);
+      var calls = 0;
+      final server = _Server(roles: ['DELIVERY_PERSON']);
+      await _open(tester, server, clock: () => now, locate: () async => ++calls == 1 ? warm : fresh);
+      expect(calls, 1, reason: 'warm-up at open');
+      now = now.add(const Duration(minutes: 3));
+      final f = await takeAndUpload(tester, server);
+      expect(calls, 2);
+      expect(f['latitude'], '10.0');
+    });
+
+    testWidgets('missing warm-up fix is requested again at capture', (tester) async {
+      var calls = 0;
+      final server = _Server(roles: ['DELIVERY_PERSON']);
+      await _open(tester, server, locate: () async => ++calls == 1 ? null : fresh);
+      final f = await takeAndUpload(tester, server);
+      expect(calls, 2);
+      expect(f['locationAvailable'], 'true');
+      expect(f['latitude'], '10.0');
+    });
+
+    testWidgets('fresh warm-up fix is reused, no second request', (tester) async {
+      var calls = 0;
+      final server = _Server(roles: ['DELIVERY_PERSON']);
+      await _open(tester, server, locate: () async => ++calls == 1 ? warm : fresh);
+      final f = await takeAndUpload(tester, server);
+      expect(calls, 1);
+      expect(f['latitude'], '1.0');
+    });
+
+    testWidgets('other roles start no location at open, only at camera tap', (tester) async {
+      var calls = 0;
+      final server = _Server();
+      await _open(tester, server, locate: () async {
+        calls++;
+        return null;
+      });
+      expect(calls, 0);
+      await takeAndUpload(tester, server);
+      expect(calls, 1);
+    });
+
+    testWidgets('while the location is pending: progress shows and buttons are disabled', (tester) async {
+      final c = Completer<PodFix?>();
+      final server = _Server();
+      await _open(tester, server, locate: () => c.future);
+      await tester.tap(find.text('Take photo'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Getting location…'), findsOneWidget);
+      expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Take photo')).onPressed, isNull);
+      expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Gallery')).onPressed, isNull);
+      c.complete(null);
+      await tester.pumpAndSettle();
+      expect(find.text('Getting location…'), findsNothing);
+      expect(find.text('Retake'), findsOneWidget);
+    });
+
+    testWidgets('unreadable photo is not kept or uploaded as a capture', (tester) async {
+      final server = _Server();
+      await _open(tester, server, photo: Uint8List.fromList([1, 2, 3]));
+      await tester.tap(find.text('Take photo'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Photo could not be processed'), findsOneWidget);
+      expect(find.text('Take photo'), findsOneWidget, reason: 'no photo kept');
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Upload POD')).onPressed, isNull);
+      await tester.pump(const Duration(seconds: 5));
+    });
+  });
+
   testWidgets('camera upload sends capture fields with the fix', (tester) async {
     final server = _Server(roles: ['DELIVERY_PERSON']);
     await _open(tester, server, fix: const PodFix(lat: 12.9716, lng: 77.5946, accuracyM: 12));

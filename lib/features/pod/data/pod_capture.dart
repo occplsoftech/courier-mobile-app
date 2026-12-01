@@ -1,5 +1,5 @@
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image/image.dart' as img;
@@ -80,3 +80,15 @@ final podLocationProvider = Provider<Future<PodFix?> Function()>((ref) => bestFi
 
 /// Clock for the capture time. Overridable in tests.
 final podClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+
+Uint8List _stampJob((Uint8List, List<String>) a) => burnStamp(a.$1, a.$2);
+
+/// Burns the stamp off the UI isolate. Overridable in tests (isolates do not
+/// finish under the widget-test fake clock).
+final podStampRunnerProvider = Provider<Future<Uint8List> Function(Uint8List jpeg, List<String> lines)>(
+  (ref) =>
+      (jpeg, lines) => compute(_stampJob, (jpeg, lines)),
+);
+
+/// A warm-up fix older than this is not used for a capture.
+const podFixMaxAge = Duration(minutes: 2);
