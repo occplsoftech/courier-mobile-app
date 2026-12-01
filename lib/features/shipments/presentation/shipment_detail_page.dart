@@ -106,7 +106,9 @@ class ShipmentViewBody extends ConsumerWidget {
     final paymentModes = ref.watch(paymentModesProvider).value ?? const [];
     final serviceTypes = ref.watch(serviceTypesProvider).value ?? const [];
     String? branch(String? id) => id == null ? null : branches[id]?.label;
-    final canSheets = ref.watch(sessionProvider)?.can(Permissions.manifestRead) ?? false;
+    final session = ref.watch(sessionProvider);
+    // A delivery person cannot open manifest sheets (the route redirects home).
+    final canSheets = (session?.can(Permissions.manifestRead) ?? false) && !(session?.isDeliveryPerson ?? false);
     String? option(List<Option> list, String? id) => list.where((o) => o.id == id).firstOrNull?.label;
 
     final timeline = _timeline(view, branch);

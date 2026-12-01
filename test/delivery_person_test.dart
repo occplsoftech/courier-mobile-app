@@ -67,6 +67,15 @@ void main() {
             },
           ]),
         ),
+        '/api/v1/shipment-movement/drs/detail' => (
+          status: 200,
+          body: ok({
+            'drsNumber': 'DRS-001',
+            'shipments': [
+              {'shipmentId': 's-1', 'trackingNumber': 'AWB1', 'status': 'OUT_FOR_DELIVERY', 'receiverName': 'Asha'},
+            ],
+          }),
+        ),
         '/api/v1/branches/directory' => (
           status: 200,
           body: ok({
@@ -107,7 +116,11 @@ void main() {
     await t.scrollUntilVisible(find.text('THC-77'), 100);
     expect(find.text('THC-77'), findsOneWidget);
     expect(find.textContaining('Pune'), findsOneWidget);
-    expect(find.ancestor(of: find.text('THC-77'), matching: find.byType(InkWell)), findsNothing, reason: 'no tap target');
+    expect(
+      find.ancestor(of: find.text('THC-77'), matching: find.byType(InkWell)),
+      findsNothing,
+      reason: 'no tap target',
+    );
     final before = seen.length;
     await t.tap(find.text('THC-77'));
     await t.pump();
@@ -116,7 +129,12 @@ void main() {
   });
 
   testWidgets('no runs message', (t) async {
-    await pumpSignedInApp(t, server(runs: const []), roles: const ['DELIVERY_PERSON'], permissions: _perms);
+    await pumpSignedInApp(
+      t,
+      server(runs: const []),
+      roles: const ['DELIVERY_PERSON'],
+      permissions: _perms,
+    );
     expect(find.text('No runs assigned today'), findsOneWidget);
   });
 
@@ -142,5 +160,31 @@ void main() {
     );
     expect(find.text("Today's runs"), findsNothing);
     expect(find.text('Bookings'), findsWidgets);
+  });
+
+  testWidgets('drawer shows only Home, Upload POD and Sign out', (t) async {
+    await pumpSignedInApp(t, server(), roles: const ['DELIVERY_PERSON'], permissions: _perms);
+    await t.tap(find.byTooltip('Menu'));
+    await t.pumpAndSettle();
+    expect(find.text('Upload POD'), findsOneWidget);
+    expect(find.text('Sign out'), findsOneWidget);
+    for (final gone in [
+      'Shipment Search',
+      'Track Shipment',
+      'Manifest Create',
+      'Manifest Receive (In-scan)',
+      'Delivery',
+    ]) {
+      expect(find.text(gone), findsNothing, reason: gone);
+    }
+    expect(find.text('FINANCE'), findsNothing);
+  });
+
+  testWidgets('run page offers POD and Could not deliver for an out-for-delivery row', (t) async {
+    await pumpSignedInApp(t, server(), roles: const ['DELIVERY_PERSON'], permissions: _perms);
+    await t.tap(find.text('DRS-001'));
+    await t.pumpAndSettle();
+    expect(find.text('POD'), findsOneWidget);
+    expect(find.text('Could not deliver'), findsOneWidget);
   });
 }

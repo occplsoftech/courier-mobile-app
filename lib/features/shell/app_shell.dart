@@ -48,15 +48,15 @@ class AppShell extends ConsumerWidget {
       bottomNavigationBar: deliveryPerson
           ? null
           : NavigationBar(
-        // A screen outside the bar (e.g. Manifests opened from a link) leaves no tab lit.
-        selectedIndex: selected < 0 ? 0 : selected,
-        indicatorColor: selected < 0 ? Colors.transparent : null,
-        onDestinationSelected: go,
-        destinations: [
-          for (final (icon, selectedIcon, label) in destinations)
-            NavigationDestination(icon: Icon(icon), selectedIcon: Icon(selectedIcon), label: label),
-        ],
-      ),
+              // A screen outside the bar (e.g. Manifests opened from a link) leaves no tab lit.
+              selectedIndex: selected < 0 ? 0 : selected,
+              indicatorColor: selected < 0 ? Colors.transparent : null,
+              onDestinationSelected: go,
+              destinations: [
+                for (final (icon, selectedIcon, label) in destinations)
+                  NavigationDestination(icon: Icon(icon), selectedIcon: Icon(selectedIcon), label: label),
+              ],
+            ),
     );
   }
 }

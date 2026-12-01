@@ -110,7 +110,8 @@ class AppDrawer extends ConsumerWidget {
     final location = GoRouterState.of(context).matchedLocation;
     bool can(String? p) => p == null || (session?.can(p) ?? false);
     final walletAccess = ref.watch(walletAccessProvider);
-    final vendor = ref.watch(isVendorProvider);
+    final deliveryPerson = session?.isDeliveryPerson ?? false;
+    final vendor = !deliveryPerson && ref.watch(isVendorProvider);
     final screen = MediaQuery.sizeOf(context).width;
     final panelWidth = (screen * 0.84).clamp(0.0, 288.0);
 
@@ -174,14 +175,19 @@ class AppDrawer extends ConsumerWidget {
                           ),
                         ],
                         const _Heading('Operations'),
-                        for (final item in _operations.where((i) => can(i.permission) && (!vendor || i.vendor)))
+                        for (final item in _operations.where(
+                          // A delivery person's app is Home, their run and POD capture: nothing else is reachable.
+                          (i) => deliveryPerson
+                              ? i.route == '/pod' && can(i.permission)
+                              : can(i.permission) && (!vendor || i.vendor),
+                        ))
                           _Pill(
                             title: item.title,
                             icon: item.icon,
                             active: item.tab && location == item.route && item.title != 'Manifest Receive (In-scan)',
                             onTap: () => go(item.route, tab: item.tab),
                           ),
-                        if (walletAccess.view) ...[
+                        if (walletAccess.view && !deliveryPerson) ...[
                           const _Heading('Finance'),
                           for (final (title, icon, route) in finance)
                             _Pill(title: title, icon: icon, active: location == route, onTap: () => go(route)),
