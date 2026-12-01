@@ -35,6 +35,9 @@ class Session {
   /// not staffed at a branch and cannot use this app.
   String? get operatingBranchId => branchId ?? hubId;
 
+  /// A delivery person sees only their own runs and THCs.
+  bool get isDeliveryPerson => roles.contains('DELIVERY_PERSON');
+
   bool can(String permission) => permissions.contains(permission);
 
   /// Refresh a little before the server's expiry so requests rarely hit a 401.

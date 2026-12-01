@@ -9,6 +9,7 @@ import '../../../core/widgets/stat_card.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../drs/presentation/my_work_home.dart';
 import '../../masters/data/masters.dart';
 import '../data/dashboard_repository.dart';
 import '../../shell/branch_header.dart';
@@ -21,6 +22,7 @@ class DashboardPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(sessionProvider.select((s) => s?.isDeliveryPerson ?? false))) return const MyWorkHome();
     if (ref.watch(isVendorProvider)) return const VendorDashboardPage();
     final counts = ref.watch(dashboardCountsProvider);
 
