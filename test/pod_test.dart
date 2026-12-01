@@ -15,7 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fakes.dart';
 
-Map<String, dynamic> _shipment({String status = 'OUT_FOR_DELIVERY'}) => {
+Map<String, dynamic> _shipment({String status = 'OUT_FOR_DELIVERY', Map<String, dynamic>? undelivered}) => {
   'id': 's1',
   'shipmentNumber': 'BK-1',
   'trackingNumber': 'AWB1',
@@ -23,6 +23,18 @@ Map<String, dynamic> _shipment({String status = 'OUT_FOR_DELIVERY'}) => {
   'receiverName': 'Ravi Kumar',
   'receiverContact': '9123456780',
   'receiverAddress': 'MG Road',
+  'undelivered': undelivered,
+};
+
+/// courier-service `ShipmentResponse.undelivered`: the last attempt and the count.
+Map<String, dynamic> _undelivered(int attempts, String reason, {String? note, bool open = true}) => {
+  'attempts': attempts,
+  'reason': reason,
+  'reasonLabel': null,
+  'note': note,
+  'at': '2026-10-23T10:15:00Z',
+  'open': open,
+  'returnDue': attempts >= 3,
 };
 
 /// Valid 1×1 PNG.
@@ -40,8 +52,8 @@ class _Server {
     this.deliverTimesOut = false,
     this.failTimesOut = false,
     this.failLands = true,
-    List<Map<String, dynamic>>? attempts,
-  }) : attempts = attempts ?? [];
+    this.undelivered,
+  });
 
   String status;
   Map<String, dynamic>? existingPod;
@@ -53,7 +65,9 @@ class _Server {
 
   /// With [failTimesOut]: whether the attempt was recorded before the answer was lost.
   final bool failLands;
-  final List<Map<String, dynamic>> attempts;
+
+  /// Last failed attempt as the server reports it on the shipment; null when none.
+  Map<String, dynamic>? undelivered;
   final fails = <RequestOptions>[];
 
   Future<FakeResponse> handle(RequestOptions r) async {
@@ -64,9 +78,9 @@ class _Server {
           body: ok(loginJson(permissions: ['SHIPMENT_READ', 'DELIVERY_UPLOAD', 'DELIVERY_DELIVER'])),
         );
       case '/api/v1/shipments/s1':
-        return (status: 200, body: ok(_shipment(status: status)));
+        return (status: 200, body: ok(_shipment(status: status, undelivered: undelivered)));
       case '/api/v1/shipments/track/AWB1':
-        return (status: 200, body: ok(_shipment(status: status)));
+        return (status: 200, body: ok(_shipment(status: status, undelivered: undelivered)));
       case '/api/v1/shipments/s1/pod/verification':
         return existingPod == null ? (status: 404, body: errorBody('No POD')) : (status: 200, body: ok(existingPod));
       case '/api/v1/shipments/s1/pod/verify':
@@ -79,46 +93,32 @@ class _Server {
         status = 'DELIVERED';
         if (deliverTimesOut) throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
         return (status: 200, body: ok(_shipment(status: 'DELIVERED')));
-      case '/api/v1/shipments/s1/delivery-attempts':
-        return (status: 200, body: ok(attempts));
       case '/api/v1/shipments/s1/history':
         return (status: 200, body: ok(<Object>[]));
-      case '/api/v1/shipment-movement/s1/delivery-failed':
+      case '/api/v1/shipment-movement/s1/undelivered':
         fails.add(r);
         final body = r.data as Map;
-        final n = attempts.length + 1;
-        final attempt = _attempt(n, body['reason'] as String, remarks: body['remarks'] as String?);
+        final n = ((undelivered?['attempts'] as int?) ?? 0) + 1;
+        final after = _undelivered(n, body['reason'] as String, note: body['note'] as String?);
         if (!failTimesOut || failLands) {
-          attempts.add(attempt);
-          status = n >= 3 ? 'RETURNED' : 'IN_SCAN';
+          undelivered = after;
+          status = 'IN_SCAN';
         }
         if (failTimesOut) throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
-        return (status: 200, body: ok(attempt));
+        return (status: 200, body: ok(_shipment(status: 'IN_SCAN', undelivered: after)));
       default:
         return (status: 200, body: ok(null));
     }
   }
 }
 
-Map<String, dynamic> _attempt(int n, String reason, {String? remarks}) => {
-  'id': 'att-$n',
-  'shipmentId': 's1',
-  'attemptNo': n,
-  'maxAttempts': 3,
-  'reason': reason,
-  'remarks': remarks,
-  'outcome': n >= 3 ? 'RTO' : 'RETRY',
-  'drsNumber': 'DRS-7',
-  'attemptedAt': '2026-10-23T10:15:00Z',
-};
-
-Future<void> _failWith(WidgetTester tester, String reason, {String? remarks}) async {
+Future<void> _failWith(WidgetTester tester, String reason, {String? note}) async {
   await tester.ensureVisible(find.text('Could not deliver?'));
   await tester.tap(find.text('Could not deliver?'));
   await tester.pumpAndSettle();
   await tester.tap(find.text(reason));
   await tester.pumpAndSettle();
-  if (remarks != null) await tester.enterText(find.byType(TextField).last, remarks);
+  if (note != null) await tester.enterText(find.byType(TextField).last, note);
   await tester.tap(find.text('Continue'));
   await tester.pumpAndSettle();
 }
@@ -245,12 +245,12 @@ void main() {
   });
 
   group('failed delivery', () {
-    testWidgets('OTHER needs remarks; attempt 1 goes back for the next DRS', (tester) async {
+    testWidgets('OTHER needs a note; attempt 1 goes back for the next DRS', (tester) async {
       final server = _Server();
       await _open(tester, server);
 
       await _failWith(tester, 'Other');
-      expect(find.text('Add remarks for "Other".'), findsOneWidget);
+      expect(find.text('Add a note for "Other".'), findsOneWidget);
       expect(server.fails, isEmpty);
 
       await tester.enterText(find.byType(TextField).last, 'Gate locked');
@@ -261,8 +261,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(server.fails, hasLength(1));
-      expect(server.fails.single.data, {'reason': 'OTHER', 'remarks': 'Gate locked'});
-      expect(find.text('Attempt 1 of 3 recorded'), findsOneWidget);
+      expect(server.fails.single.data, {'reason': 'OTHER', 'note': 'Gate locked'});
+      expect(server.fails.single.path, '/api/v1/shipment-movement/s1/undelivered');
+      expect(find.text('Attempt 1 recorded'), findsOneWidget);
+      expect(find.textContaining('back at the branch for the next DRS'), findsOneWidget);
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
       expect(find.text('Proof of Delivery'), findsNothing, reason: 'POD screen closes, nothing left to do');
@@ -271,28 +273,28 @@ void main() {
     testWidgets('cancel at confirm records nothing', (tester) async {
       final server = _Server();
       await _open(tester, server);
-      await _failWith(tester, 'Customer refused');
+      await _failWith(tester, 'Receiver refused');
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(server.fails, isEmpty);
     });
 
-    testWidgets('third attempt returns the shipment to origin', (tester) async {
-      final server = _Server(attempts: [_attempt(1, 'CUSTOMER_UNAVAILABLE'), _attempt(2, 'ADDRESS_NOT_FOUND')]);
+    testWidgets('third attempt flags the shipment for return', (tester) async {
+      final server = _Server(undelivered: _undelivered(2, 'ADDRESS_INCORRECT', open: false));
       await _open(tester, server);
-      await _failWith(tester, 'Customer refused');
+      await _failWith(tester, 'Receiver refused');
       await tester.tap(find.text('Record'));
       await tester.pumpAndSettle();
 
-      expect(server.fails.single.data, {'reason': 'CUSTOMER_REFUSED', 'remarks': null});
-      expect(find.text('Returned to origin'), findsOneWidget);
-      expect(find.textContaining('after 3 failed attempts'), findsOneWidget);
+      expect(server.fails.single.data, {'reason': 'REFUSED', 'note': null});
+      expect(find.text('Attempt 3 recorded'), findsOneWidget);
+      expect(find.textContaining('due for return'), findsOneWidget);
     });
 
     testWidgets('answer lost and not recorded: says not confirmed, no auto-retry', (tester) async {
       final server = _Server(failTimesOut: true, failLands: false);
       await _open(tester, server);
-      await _failWith(tester, 'Payment not ready');
+      await _failWith(tester, 'COD amount not ready');
       await tester.tap(find.text('Record'));
       await tester.pumpAndSettle();
 
@@ -304,32 +306,26 @@ void main() {
     testWidgets('answer lost but recorded: reads attempts back, shows the result once', (tester) async {
       final server = _Server(failTimesOut: true);
       await _open(tester, server);
-      await _failWith(tester, 'Customer asked to reschedule');
+      await _failWith(tester, 'Receiver asked to deliver later');
       await tester.tap(find.text('Record'));
       await tester.pumpAndSettle();
 
       expect(server.fails, hasLength(1));
-      expect(find.text('Attempt 1 of 3 recorded'), findsOneWidget);
+      expect(find.text('Attempt 1 recorded'), findsOneWidget);
       expect(find.text('Not confirmed'), findsNothing);
     });
   });
 
-  testWidgets('shipment detail lists delivery attempts from the server', (tester) async {
+  testWidgets('shipment detail shows the failed-attempt count and last reason', (tester) async {
     final server = _Server(
-      status: 'RETURNED',
-      attempts: [
-        _attempt(1, 'CUSTOMER_UNAVAILABLE'),
-        _attempt(2, 'OTHER', remarks: 'Shop closed'),
-        _attempt(3, 'CUSTOMER_REFUSED'),
-      ],
+      status: 'IN_SCAN',
+      undelivered: _undelivered(3, 'OTHER', note: 'Shop closed'),
     );
     await _open(tester, server, route: '/shipments/s1');
 
     await tester.scrollUntilVisible(find.text('Delivery attempts'), 200, scrollable: find.byType(Scrollable).first);
-    expect(find.text('Attempt 1 of 3: Customer not available'), findsOneWidget);
-    expect(find.text('Attempt 2 of 3: Other'), findsOneWidget);
+    expect(find.text('3 failed attempts · last: Other'), findsOneWidget);
     expect(find.textContaining('Shop closed'), findsOneWidget);
-    expect(find.text('Attempt 3 of 3: Customer refused'), findsOneWidget);
-    expect(find.textContaining('Returned to origin'), findsOneWidget);
+    expect(find.textContaining('Due for return'), findsOneWidget);
   });
 }

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/format.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/api_exception.dart';
 import '../../../core/network/api_response.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../masters/data/masters.dart';
@@ -86,9 +87,13 @@ class Pickup {
 }
 
 class VendorDashboard {
-  const VendorDashboard(this._j);
+  const VendorDashboard(this._j) : available = true;
+
+  /// The server has no `GET /pdp-dashboard` (courier-service): no figures to show.
+  const VendorDashboard.unavailable() : _j = const {}, available = false;
 
   final Map<String, dynamic> _j;
+  final bool available;
 
   num? _n(String group, String key) => jNum(jMap(_j[group])[key]);
 
@@ -188,7 +193,16 @@ class VendorRepository {
   final ApiClient _api;
   static const _pickups = '/api/v1/pickups';
 
-  Future<VendorDashboard> dashboard() => _api.get('/api/v1/pdp-dashboard', parse: (d) => VendorDashboard(jMap(d)));
+  /// courier-service has no `GET /pdp-dashboard` and answers 404; the home
+  /// screen then shows the vendor's actions without figures.
+  Future<VendorDashboard> dashboard() async {
+    try {
+      return await _api.get('/api/v1/pdp-dashboard', parse: (d) => VendorDashboard(jMap(d)));
+    } on ApiException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 405) return const VendorDashboard.unavailable();
+      rethrow;
+    }
+  }
 
   Future<PageResponse<Pickup>> pickups({int page = 0, int size = 50}) => _api.get(
     _pickups,

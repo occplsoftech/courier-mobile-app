@@ -108,80 +108,87 @@ class _Body extends ConsumerWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
-              const Text('EARNED THIS MONTH', style: TextStyle(color: Colors.white70, fontSize: 11, letterSpacing: 1)),
-              Text(
-                Fmt.money(d.earnedThisMonth ?? 0),
-                style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Payable ${Fmt.money(d.outstanding ?? 0)} · Paid this month ${Fmt.money(d.paidThisMonth ?? 0)}',
-                style: const TextStyle(color: Colors.white, fontSize: 12),
-              ),
+              if (d.available) ...[
+                const SizedBox(height: 12),
+                const Text(
+                  'EARNED THIS MONTH',
+                  style: TextStyle(color: Colors.white70, fontSize: 11, letterSpacing: 1),
+                ),
+                Text(
+                  Fmt.money(d.earnedThisMonth ?? 0),
+                  style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Payable ${Fmt.money(d.outstanding ?? 0)} · Paid this month ${Fmt.money(d.paidThisMonth ?? 0)}',
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                ),
+              ],
             ],
           ),
         ),
         const SizedBox(height: 16),
-        Row(
-          spacing: 10,
-          children: [
-            Expanded(
-              child: MetricTile(value: '${d.openPickups}', label: 'Open pickups', icon: Icons.inventory_2_outlined),
-            ),
-            Expanded(
-              child: MetricTile(
-                value: '${d.atVendor}',
-                label: 'To deliver',
-                icon: Icons.move_to_inbox_outlined,
-                color: AppColors.indigo,
+        if (d.available) ...[
+          Row(
+            spacing: 10,
+            children: [
+              Expanded(
+                child: MetricTile(value: '${d.openPickups}', label: 'Open pickups', icon: Icons.inventory_2_outlined),
               ),
-            ),
-            Expanded(
-              child: MetricTile(
-                value: '${d.podPending}',
-                label: 'POD pending',
-                icon: Icons.photo_camera_outlined,
-                color: AppColors.warning,
+              Expanded(
+                child: MetricTile(
+                  value: '${d.atVendor}',
+                  label: 'To deliver',
+                  icon: Icons.move_to_inbox_outlined,
+                  color: AppColors.indigo,
+                ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Row(
-          spacing: 10,
-          children: [
-            Expanded(
-              child: MetricTile(
-                value: '${d.outForDelivery}',
-                label: 'Out for delivery',
-                icon: Icons.delivery_dining_outlined,
-                color: AppColors.cyan,
+              Expanded(
+                child: MetricTile(
+                  value: '${d.podPending}',
+                  label: 'POD pending',
+                  icon: Icons.photo_camera_outlined,
+                  color: AppColors.warning,
+                ),
               ),
-            ),
-            Expanded(
-              child: MetricTile(
-                value: '${d.deliveredThisMonth}',
-                label: 'Delivered*',
-                icon: Icons.task_alt,
-                color: AppColors.success,
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            spacing: 10,
+            children: [
+              Expanded(
+                child: MetricTile(
+                  value: '${d.outForDelivery}',
+                  label: 'Out for delivery',
+                  icon: Icons.delivery_dining_outlined,
+                  color: AppColors.cyan,
+                ),
               ),
-            ),
-            Expanded(
-              child: MetricTile(
-                value: '${d.pickedUpThisMonth}',
-                label: 'Picked up*',
-                icon: Icons.local_shipping_outlined,
-                color: AppColors.teal,
+              Expanded(
+                child: MetricTile(
+                  value: '${d.deliveredThisMonth}',
+                  label: 'Delivered*',
+                  icon: Icons.task_alt,
+                  color: AppColors.success,
+                ),
               ),
-            ),
-          ],
-        ),
-        const Padding(
-          padding: EdgeInsets.only(top: 6),
-          child: Text('* this month', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
-        ),
-        const SizedBox(height: 14),
+              Expanded(
+                child: MetricTile(
+                  value: '${d.pickedUpThisMonth}',
+                  label: 'Picked up*',
+                  icon: Icons.local_shipping_outlined,
+                  color: AppColors.teal,
+                ),
+              ),
+            ],
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text('* this month', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+          ),
+          const SizedBox(height: 14),
+        ],
         const Text('Quick actions', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
         const SizedBox(height: 10),
         LayoutBuilder(

@@ -21,7 +21,6 @@ class ShipmentView {
     this.charges,
     this.deliveryRun,
     this.pod,
-    this.attempts = const [],
     this.files = const [],
     this.sheets = const [],
   });
@@ -43,8 +42,8 @@ class ShipmentView {
   final DeliveryRun? deliveryRun;
   final PodInfo? pod;
 
-  /// Failed delivery attempts, oldest first.
-  final List<DeliveryAttempt> attempts;
+  /// Last failed delivery attempt and the count so far; null when none.
+  DeliveryAttempt? get lastFailedAttempt => DeliveryAttempt.ofShipment(shipment);
 }
 
 class ShipmentRepository {
@@ -122,12 +121,6 @@ class ShipmentRepository {
   Future<PodInfo?> pod(String id) =>
       _api.get('/api/v1/shipments/$id/pod/verification', parse: (d) => d == null ? null : PodInfo.fromJson(jMap(d)));
 
-  /// Failed delivery attempts, oldest first; empty when none.
-  Future<List<DeliveryAttempt>> deliveryAttempts(String id) => _api.get(
-    '/api/v1/shipments/$id/delivery-attempts',
-    parse: (d) => jList(d).map(DeliveryAttempt.fromJson).toList(),
-  );
-
   Future<List<ShipmentExceptionEvent>> exceptions(String id) => _api.get(
     '/api/v1/hub-operations/exceptions',
     query: {'shipmentId': id, 'size': 50},
@@ -161,7 +154,6 @@ class ShipmentRepository {
       withCharges ? optional(charges(id)) : Future.value(),
       optional(deliveryRun(id)),
       delivered ? optional(pod(id)) : Future.value(),
-      optional(deliveryAttempts(id)),
       optional(documents(id)),
     ]);
     final events = results[0]! as List<StatusEvent>;
@@ -171,7 +163,7 @@ class ShipmentRepository {
       ..sort((a, b) => (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)));
     final eway = jMap(shipment.raw['ewayBill']);
     final files = <ShipmentFile>[
-      ...?(results[6] as List<ShipmentFile>?),
+      ...?(results[5] as List<ShipmentFile>?),
       if (jStr(eway['documentUrl']) case final url?)
         ShipmentFile(label: ['E-Way Bill', ?jStr(eway['ewayBillNumber'])].join(' '), url: url, type: 'EWAY_BILL'),
       if (shipment.s('shipmentImageUrl') case final url?)
@@ -184,7 +176,6 @@ class ShipmentRepository {
       charges: results[2] as Charges?,
       deliveryRun: results[3] as DeliveryRun?,
       pod: results[4] as PodInfo?,
-      attempts: (results[5] as List<DeliveryAttempt>?) ?? const [],
       files: files,
       sheets: sheets,
     );
