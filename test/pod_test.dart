@@ -6,6 +6,7 @@ import 'package:branch_ops/core/network/auth_interceptor.dart';
 import 'package:branch_ops/core/storage/secure_store.dart';
 import 'package:branch_ops/app.dart';
 import 'package:branch_ops/features/auth/application/auth_controller.dart';
+import 'package:branch_ops/features/pod/data/pod_capture.dart';
 import 'package:branch_ops/features/pod/presentation/pod_page.dart';
 import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
@@ -53,8 +54,14 @@ class _Server {
     this.failTimesOut = false,
     this.failLands = true,
     this.undelivered,
+    this.roles = const ['BOOKING_OPERATOR'],
+    this.deliverRefusal,
   });
 
+  final List<String> roles;
+
+  /// When set, deliver answers 400 with this message.
+  final String? deliverRefusal;
   String status;
   Map<String, dynamic>? existingPod;
   final bool uploadTimesOut;
@@ -75,7 +82,7 @@ class _Server {
       case '/api/v1/auth/refresh':
         return (
           status: 200,
-          body: ok(loginJson(permissions: ['SHIPMENT_READ', 'DELIVERY_UPLOAD', 'DELIVERY_DELIVER'])),
+          body: ok(loginJson(permissions: ['SHIPMENT_READ', 'DELIVERY_UPLOAD', 'DELIVERY_DELIVER'], roles: roles)),
         );
       case '/api/v1/shipments/s1':
         return (status: 200, body: ok(_shipment(status: status, undelivered: undelivered)));
@@ -90,9 +97,13 @@ class _Server {
         return (status: 200, body: ok(existingPod));
       case '/api/v1/shipment-movement/deliver':
         delivers.add(r);
+        if (deliverRefusal != null) return (status: 400, body: errorBody(deliverRefusal!));
         status = 'DELIVERED';
         if (deliverTimesOut) throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
         return (status: 200, body: ok(_shipment(status: 'DELIVERED')));
+      case '/api/v1/me/drs':
+      case '/api/v1/me/thc':
+        return (status: 200, body: ok(<Object>[]));
       case '/api/v1/shipments/s1/history':
         return (status: 200, body: ok(<Object>[]));
       case '/api/v1/shipment-movement/s1/undelivered':
@@ -123,7 +134,12 @@ Future<void> _failWith(WidgetTester tester, String reason, {String? note}) async
   await tester.pumpAndSettle();
 }
 
-Future<void> _open(WidgetTester tester, _Server server, {String route = '/pod?shipmentId=s1'}) async {
+Future<void> _open(
+  WidgetTester tester,
+  _Server server, {
+  String route = '/pod?shipmentId=s1',
+  PodFix? fix,
+}) async {
   tester.view.physicalSize = const Size(420, 1400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -143,6 +159,8 @@ Future<void> _open(WidgetTester tester, _Server server, {String route = '/pod?sh
         tokenSourceProvider.overrideWith((ref) => ref.watch(authControllerProvider.notifier)),
         // A tiny JPEG stand-in instead of opening the camera.
         podImagePickerProvider.overrideWithValue((_) async => _pngPixel),
+        podLocationProvider.overrideWithValue(() async => fix),
+        podClockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 1, 10, 15, 30)),
       ],
       child: const BranchOpsApp(),
     ),
@@ -161,6 +179,71 @@ Future<void> _complete(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('camera upload sends capture fields with the fix', (tester) async {
+    final server = _Server(roles: ['DELIVERY_PERSON']);
+    await _open(tester, server, fix: const PodFix(lat: 12.9716, lng: 77.5946, accuracyM: 12));
+    await tester.tap(find.text('Take photo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Upload POD'));
+    await tester.pumpAndSettle();
+
+    final fields = Map.fromEntries((server.uploads.single.data as FormData).fields);
+    expect(fields['capturedAt'], '2026-12-01T10:15:30.000Z');
+    expect(fields['latitude'], '12.9716');
+    expect(fields['longitude'], '77.5946');
+    expect(fields['accuracyM'], '12');
+    expect(fields['locationAvailable'], 'true');
+  });
+
+  testWidgets('camera upload without a fix still sends capturedAt, locationAvailable=false', (tester) async {
+    final server = _Server(roles: ['DELIVERY_PERSON']);
+    await _open(tester, server);
+    await tester.tap(find.text('Take photo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Upload POD'));
+    await tester.pumpAndSettle();
+
+    final fields = Map.fromEntries((server.uploads.single.data as FormData).fields);
+    expect(fields['capturedAt'], '2026-12-01T10:15:30.000Z');
+    expect(fields['locationAvailable'], 'false');
+    expect(fields.containsKey('latitude'), isFalse);
+    expect(fields.containsKey('longitude'), isFalse);
+    expect(fields.containsKey('accuracyM'), isFalse);
+  });
+
+  testWidgets('delivery person sees no Gallery button', (tester) async {
+    await _open(tester, _Server(roles: ['DELIVERY_PERSON']));
+    expect(find.text('Take photo'), findsOneWidget);
+    expect(find.text('Gallery'), findsNothing);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('other roles keep Gallery; gallery upload sends no capture fields', (tester) async {
+    final server = _Server();
+    await _open(tester, server, fix: const PodFix(lat: 1, lng: 2, accuracyM: 3));
+    await tester.tap(find.text('Gallery'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Upload POD'));
+    await tester.pumpAndSettle();
+
+    final fields = Map.fromEntries((server.uploads.single.data as FormData).fields);
+    for (final k in ['capturedAt', 'latitude', 'longitude', 'accuracyM', 'locationAvailable']) {
+      expect(fields.containsKey(k), isFalse, reason: k);
+    }
+  });
+
+  testWidgets('server 400 on deliver shows its message', (tester) async {
+    const msg = 'Upload the POD photo from the app before marking BK-1 delivered.';
+    final server = _Server(
+      roles: ['DELIVERY_PERSON'],
+      existingPod: {'id': 'pod-0', 'verificationStatus': 'PENDING'},
+      deliverRefusal: msg,
+    );
+    await _open(tester, server);
+    await _complete(tester);
+    expect(find.textContaining(msg), findsOneWidget);
+  });
+
   testWidgets('shipment not out for delivery cannot get a POD', (tester) async {
     await _open(tester, _Server(status: 'IN_SCAN'));
     expect(find.textContaining('POD is only for shipments out for delivery'), findsOneWidget);

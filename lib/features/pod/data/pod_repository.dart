@@ -7,6 +7,7 @@ import '../../../core/format.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception.dart';
 import '../../shipments/data/shipment_models.dart';
+import 'pod_capture.dart';
 
 /// Server POD verification (`PodVerificationResponse`). Every upload by a
 /// branch starts PENDING (company review); PASS = approved, FAIL = rejected.
@@ -74,6 +75,7 @@ class PodRepository {
     Uint8List? signature,
     required String receiverName,
     String? qrScanValue,
+    PodCapture? capture,
     void Function(double progress)? onProgress,
   }) {
     final form = FormData.fromMap({
@@ -93,6 +95,15 @@ class PodRepository {
       'shipmentNumber': shipment.shipmentNumber,
       'deliveryDateTime': DateTime.now().toUtc().toIso8601String(),
       'qrScanValue': ?qrScanValue,
+      if (capture != null) ...{
+        'capturedAt': capture.capturedAt.toUtc().toIso8601String(),
+        'locationAvailable': capture.fix != null,
+        if (capture.fix != null) ...{
+          'latitude': capture.fix!.lat,
+          'longitude': capture.fix!.lng,
+          'accuracyM': capture.fix!.accuracyM,
+        },
+      },
     });
     return _api.post(
       '/api/v1/shipments/${shipment.id}/pod/verify',

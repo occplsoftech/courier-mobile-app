@@ -44,7 +44,7 @@ class MyWorkHome extends ConsumerWidget {
               const _Heading('My THCs'),
               ...switch (thcs) {
                 AsyncData(:final value) when value.isEmpty => [
-                  const SizedBox(height: 120, child: EmptyView(message: 'No THCs assigned')),
+                  const SizedBox(height: 140, child: EmptyView(message: 'No THCs assigned')),
                 ],
                 AsyncData(:final value) => [for (final t in value) _ThcCard(thc: t)],
                 AsyncError(:final error) => [ErrorView(error: error, onRetry: () => ref.invalidate(myThcsProvider))],

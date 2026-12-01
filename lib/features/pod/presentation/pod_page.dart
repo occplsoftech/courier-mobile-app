@@ -20,6 +20,8 @@ import '../../shipments/data/shipment_repository.dart';
 import '../data/pod_repository.dart';
 import 'failed_delivery.dart';
 import '../../../core/widgets/ui.dart';
+import '../../auth/application/auth_controller.dart';
+import '../data/pod_capture.dart';
 
 /// Picks the camera / gallery image. Overridable in tests.
 final podImagePickerProvider = Provider<Future<Uint8List?> Function(ImageSource source)>((ref) {
@@ -52,6 +54,8 @@ class _PodPageState extends ConsumerState<PodPage> {
   PodVerification? _pod;
   bool _replacing = false;
   Uint8List? _photo;
+  PodCapture? _capture;
+  Future<PodFix?>? _fix;
   double? _progress;
   bool _uploading = false;
 
@@ -61,6 +65,8 @@ class _PodPageState extends ConsumerState<PodPage> {
   @override
   void initState() {
     super.initState();
+    // Start the GPS wait now so the fix is usually ready when the photo is taken.
+    _fix = ref.read(podLocationProvider)();
     if (widget.shipmentId != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _load(byId: widget.shipmentId));
     }
@@ -82,6 +88,7 @@ class _PodPageState extends ConsumerState<PodPage> {
       _shipment = null;
       _pod = null;
       _photo = null;
+      _capture = null;
       _replacing = false;
       _signature.clear();
     });
@@ -118,7 +125,29 @@ class _PodPageState extends ConsumerState<PodPage> {
 
   Future<void> _pick(ImageSource source) async {
     final bytes = await ref.read(podImagePickerProvider)(source);
-    if (bytes != null && mounted) setState(() => _photo = bytes);
+    if (bytes == null || !mounted) return;
+    if (source != ImageSource.camera) {
+      setState(() {
+        _photo = bytes;
+        _capture = null;
+      });
+      return;
+    }
+    final capturedAt = ref.read(podClockProvider)();
+    final fix = await (_fix ??= ref.read(podLocationProvider)());
+    if (!mounted) return;
+    final capture = PodCapture(capturedAt: capturedAt, fix: fix);
+    final tracking = _shipment?.trackingNumber ?? '';
+    Uint8List photo;
+    try {
+      photo = burnStamp(bytes, podStampLines(capture, tracking));
+    } on Object {
+      photo = bytes; // unreadable image: the server still gets the capture fields
+    }
+    setState(() {
+      _photo = photo;
+      _capture = capture;
+    });
   }
 
   Future<void> _upload() async {
@@ -140,6 +169,7 @@ class _PodPageState extends ConsumerState<PodPage> {
             photo: _photo!,
             signature: await _signature.toPng(),
             receiverName: _receiver.text.trim(),
+            capture: _capture,
             onProgress: (p) {
               if (mounted) setState(() => _progress = p);
             },
@@ -221,6 +251,7 @@ class _PodPageState extends ConsumerState<PodPage> {
         _shipment = null;
         _pod = null;
         _photo = null;
+        _capture = null;
         _awb.clear();
       });
     }
@@ -288,6 +319,7 @@ class _PodPageState extends ConsumerState<PodPage> {
   List<Widget> _shipmentSection(ShipmentDetail s) {
     final modes = ref.watch(paymentModesProvider).value ?? const <Option>[];
     final collect = collectLabel(s.paymentModeId, s.n('netAmount'), modes);
+    final cameraOnly = ref.watch(sessionProvider.select((x) => x?.isDeliveryPerson ?? false));
     final podReady = _pod != null && _pod!.usable && !_replacing;
 
     return [
@@ -339,6 +371,7 @@ class _PodPageState extends ConsumerState<PodPage> {
           onReplace: () => setState(() {
             _replacing = true;
             _photo = null;
+            _capture = null;
           }),
         )
       else ...[
@@ -375,14 +408,16 @@ class _PodPageState extends ConsumerState<PodPage> {
                     label: Text(_photo == null ? 'Take photo' : 'Retake'),
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _uploading ? null : () => _pick(ImageSource.gallery),
-                    icon: const Icon(Icons.photo_library_outlined),
-                    label: const Text('Gallery'),
+                if (!cameraOnly) ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _uploading ? null : () => _pick(ImageSource.gallery),
+                      icon: const Icon(Icons.photo_library_outlined),
+                      label: const Text('Gallery'),
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ],
