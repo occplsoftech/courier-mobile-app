@@ -89,7 +89,8 @@ class _Server {
         return existingPod == null ? (status: 404, body: errorBody('No POD')) : (status: 200, body: ok(existingPod));
       case '/api/v1/shipments/s1/pod/verify':
         uploads.add(r);
-        existingPod = {'id': 'pod-${uploads.length}', 'verificationStatus': 'PENDING'};
+        final capturedAt = Map.fromEntries((r.data as FormData).fields)['capturedAt'];
+        existingPod = {'id': 'pod-${uploads.length}', 'verificationStatus': 'PENDING', 'capturedAt': ?capturedAt};
         if (uploadTimesOut) throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
         return (status: 200, body: ok(existingPod));
       case '/api/v1/shipment-movement/deliver':
@@ -139,6 +140,7 @@ Future<void> _open(
   Future<PodFix?> Function()? locate,
   DateTime Function()? clock,
   Uint8List? photo,
+  Future<Uint8List> Function(Uint8List jpeg, List<String> lines)? stamp,
 }) async {
   tester.view.physicalSize = const Size(420, 1400);
   tester.view.devicePixelRatio = 1;
@@ -162,7 +164,7 @@ Future<void> _open(
         podLocationProvider.overrideWithValue(locate ?? () async => fix),
         podClockProvider.overrideWithValue(clock ?? () => DateTime.utc(2026, 12, 1, 10, 15, 30)),
         // Isolates do not finish under the widget-test fake clock: stamp inline.
-        podStampRunnerProvider.overrideWithValue((jpeg, lines) async => burnStamp(jpeg, lines)),
+        podStampRunnerProvider.overrideWithValue(stamp ?? (jpeg, lines) async => burnStamp(jpeg, lines)),
       ],
       child: const BranchOpsApp(),
     ),
@@ -227,10 +229,14 @@ void main() {
     testWidgets('other roles start no location at open, only at camera tap', (tester) async {
       var calls = 0;
       final server = _Server();
-      await _open(tester, server, locate: () async {
-        calls++;
-        return null;
-      });
+      await _open(
+        tester,
+        server,
+        locate: () async {
+          calls++;
+          return null;
+        },
+      );
       expect(calls, 0);
       await takeAndUpload(tester, server);
       expect(calls, 1);
@@ -261,6 +267,83 @@ void main() {
       expect(find.text('Take photo'), findsOneWidget, reason: 'no photo kept');
       expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Upload POD')).onPressed, isNull);
       await tester.pump(const Duration(seconds: 5));
+    });
+  });
+
+  group('capture robustness', () {
+    testWidgets('a stamp failure other than FormatException clears the photo and asks for a retake', (tester) async {
+      final server = _Server(roles: ['DELIVERY_PERSON']);
+      await _open(tester, server, stamp: (_, _) async => throw RangeError('truncated JPEG'));
+      await tester.tap(find.text('Take photo'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Photo could not be processed. Retake it.'), findsOneWidget);
+      expect(find.text('Take photo'), findsOneWidget, reason: 'no photo kept');
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Upload POD')).onPressed, isNull);
+      await tester.pump(const Duration(seconds: 5));
+      expect(server.uploads, isEmpty);
+    });
+
+    testWidgets('AWB field and scan are disabled while a capture runs', (tester) async {
+      final c = Completer<PodFix?>();
+      final server = _Server();
+      await _open(tester, server, route: '/pod', locate: () => c.future);
+      final awb = find.widgetWithText(TextField, 'AWB of the delivered shipment');
+      await tester.enterText(awb, 'AWB1');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Take photo'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Getting location…'), findsOneWidget);
+      expect(tester.widget<TextField>(awb).enabled, isFalse);
+      expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.qr_code_scanner)).onPressed, isNull);
+      c.complete(null);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(awb).enabled, isTrue);
+      expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.qr_code_scanner)).onPressed, isNotNull);
+      expect(find.text('Retake'), findsOneWidget);
+    });
+
+    testWidgets('a location fix arriving after the page is closed does not touch ref', (tester) async {
+      final c = Completer<PodFix?>();
+      final server = _Server(roles: ['DELIVERY_PERSON']);
+      await _open(tester, server, locate: () => c.future);
+      final container = ProviderScope.containerOf(tester.element(find.byType(BranchOpsApp)));
+      container.read(routerProvider).pop();
+      await tester.pumpAndSettle();
+      expect(find.text('Proof of Delivery'), findsNothing);
+      c.complete(const PodFix(lat: 1, lng: 2, accuracyM: 3));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('delivery person POD must be taken in the app', () {
+    testWidgets('a POD on file without capturedAt is not ready: prompt to take the photo', (tester) async {
+      final server = _Server(roles: ['DELIVERY_PERSON'], existingPod: {'id': 'pod-0', 'verificationStatus': 'PASS'});
+      await _open(tester, server);
+      expect(find.text('Complete delivery'), findsNothing);
+      expect(find.textContaining('not taken in the app'), findsOneWidget);
+      expect(find.text('Take photo'), findsOneWidget);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('an app POD (with capturedAt) is ready', (tester) async {
+      final server = _Server(
+        roles: ['DELIVERY_PERSON'],
+        existingPod: {'id': 'pod-0', 'verificationStatus': 'PENDING', 'capturedAt': '2026-12-01T10:15:30Z'},
+      );
+      await _open(tester, server);
+      expect(find.text('Complete delivery'), findsOneWidget);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('office roles still reuse a POD without capturedAt', (tester) async {
+      final server = _Server(existingPod: {'id': 'pod-0', 'verificationStatus': 'PASS'});
+      await _open(tester, server);
+      expect(find.text('Complete delivery'), findsOneWidget);
+      expect(find.textContaining('not taken in the app'), findsNothing);
+      await tester.pumpAndSettle();
     });
   });
 
@@ -321,7 +404,7 @@ void main() {
     const msg = 'Upload the POD photo from the app before marking BK-1 delivered.';
     final server = _Server(
       roles: ['DELIVERY_PERSON'],
-      existingPod: {'id': 'pod-0', 'verificationStatus': 'PENDING'},
+      existingPod: {'id': 'pod-0', 'verificationStatus': 'PENDING', 'capturedAt': '2026-12-01T10:15:30Z'},
       deliverRefusal: msg,
     );
     await _open(tester, server);

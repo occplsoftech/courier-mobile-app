@@ -142,6 +142,18 @@ void main() {
     );
   });
 
+  test('delivery person: a refused search (403) after the track lookup is a not-found, not an access error', () async {
+    final adapter = FakeAdapter(
+      (r) async => r.path == '/api/v1/shipments'
+          ? (status: 403, body: errorBody('Delivery people only see their own work.'))
+          : (status: 404, body: errorBody('Shipment not found')),
+    );
+    await expectLater(
+      repo(adapter).byAwb('OTHER-1'),
+      throwsA(isA<ApiException>().having((e) => e.kind, 'kind', ApiErrorKind.notFound)),
+    );
+  });
+
   test('tracking link in a QR resolves to its number', () {
     expect(scanCandidates('https://courier.skra.in/track/AL10041'), ['AL10041']);
     expect(scanCandidates('https://courier.skra.in/track/AL10041-002'), ['AL10041-002', 'AL10041']);

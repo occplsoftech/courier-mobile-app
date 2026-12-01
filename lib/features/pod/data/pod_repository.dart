@@ -21,6 +21,7 @@ class PodVerification {
     this.signatureUrl,
     this.verifiedAt,
     this.reviewRemarks,
+    this.capturedAt,
   });
 
   final String id;
@@ -32,8 +33,14 @@ class PodVerification {
   final DateTime? verifiedAt;
   final String? reviewRemarks;
 
+  /// When the photo was taken in the app (device time); null for a POD uploaded any other way (e.g. from the web).
+  final DateTime? capturedAt;
+
   /// A rejected POD must be uploaded again before the delivery can be closed.
   bool get usable => status == 'PENDING' || status == 'PASS';
+
+  /// Whether this POD lets the caller close the delivery: a delivery person also needs it taken in the app.
+  bool readyFor({required bool deliveryPerson}) => usable && (!deliveryPerson || capturedAt != null);
 
   factory PodVerification.fromJson(Map<String, dynamic> j) => PodVerification(
     id: j['id'] as String,
@@ -44,6 +51,7 @@ class PodVerification {
     signatureUrl: jStr(j['signatureUrl']),
     verifiedAt: jTime(j['verifiedAt']),
     reviewRemarks: jStr(j['reviewRemarks']),
+    capturedAt: jTime(j['capturedAt']),
   );
 }
 

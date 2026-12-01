@@ -91,11 +91,18 @@ class ShipmentRepository {
       }
     }
     final number = scanCandidates(awb).first;
-    final hits = await _api.get(
-      '/api/v1/shipments',
-      query: {'search': number, 'size': 5},
-      parse: (d) => PageResponse.fromJson(jMap(d), ShipmentSummary.fromJson).content,
-    );
+    final List<ShipmentSummary> hits;
+    try {
+      hits = await _api.get(
+        '/api/v1/shipments',
+        query: {'search': number, 'size': 5},
+        parse: (d) => PageResponse.fromJson(jMap(d), ShipmentSummary.fromJson).content,
+      );
+    } on ApiException catch (e) {
+      // A delivery person may not search shipments (403); for them the track lookup above is the whole answer.
+      if (e.kind == ApiErrorKind.forbidden) throw notFound ?? e;
+      rethrow;
+    }
     final match = hits
         .where(
           (s) =>
