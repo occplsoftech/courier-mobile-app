@@ -400,6 +400,18 @@ void main() {
     }
   });
 
+  testWidgets('a proof photo never stands in for the POD photo', (tester) async {
+    final server = _Server();
+    await _open(tester, server);
+    expect(find.text('Proof photos (optional, up to 5)'), findsOneWidget);
+    await tester.tap(find.text('Add photo'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Complete delivery'), findsNothing, reason: 'still no POD');
+    expect(find.text('Upload POD'), findsOneWidget);
+    expect(server.uploads, isEmpty, reason: 'nothing went to the POD verify endpoint');
+  });
+
   testWidgets('server 400 on deliver shows its message', (tester) async {
     const msg = 'Upload the POD photo from the app before marking BK-1 delivered.';
     final server = _Server(
