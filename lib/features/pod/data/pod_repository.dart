@@ -55,6 +55,59 @@ class PodVerification {
   );
 }
 
+/// An optional proof photo of a delivery attempt (`ProofPhotoResponse`). Never the POD photo.
+class ProofPhoto {
+  const ProofPhoto({
+    required this.id,
+    required this.url,
+    required this.capturedAt,
+    this.lat,
+    this.lng,
+    this.accuracyM,
+    required this.locationAvailable,
+    this.currentAttempt = false,
+  });
+
+  final String id;
+  final String url;
+  final DateTime capturedAt;
+  final double? lat;
+  final double? lng;
+  final int? accuracyM;
+  final bool locationAvailable;
+
+  /// Taken during the current delivery attempt (counts towards the limit of 5).
+  final bool currentAttempt;
+
+  factory ProofPhoto.fromJson(Map<String, dynamic> j) => ProofPhoto(
+    id: j['id'] as String,
+    url: j['url'] as String? ?? '',
+    capturedAt: jTime(j['capturedAt']) ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+    lat: jNum(j['latitude'])?.toDouble(),
+    lng: jNum(j['longitude'])?.toDouble(),
+    accuracyM: jInt(j['accuracyM']),
+    locationAvailable: j['locationAvailable'] == true,
+    currentAttempt: j['currentAttempt'] == true,
+  );
+}
+
+List<ProofPhoto> _proofList(Object? d) => d is List ? [for (final e in d) ProofPhoto.fromJson(jMap(e))] : const [];
+
+/// The multipart fields every capture carries (POD photo and proof photos).
+Map<String, Object> _captureFields(PodCapture capture) => {
+  // Whole milliseconds, UTC: the server de-duplicates a re-sent capture on this exact value.
+  'capturedAt': DateTime.fromMillisecondsSinceEpoch(
+    capture.capturedAt.millisecondsSinceEpoch,
+    isUtc: true,
+  ).toIso8601String(),
+  'locationAvailable': capture.fix != null,
+  if (capture.fix != null) ...{
+    'latitude': capture.fix!.lat,
+    'longitude': capture.fix!.lng,
+    'accuracyM': capture.fix!.accuracyM,
+  },
+};
+
 final podRepositoryProvider = Provider<PodRepository>((ref) => PodRepository(ref.watch(apiClientProvider)));
 
 class PodRepository {
@@ -103,15 +156,7 @@ class PodRepository {
       'shipmentNumber': shipment.shipmentNumber,
       'deliveryDateTime': DateTime.now().toUtc().toIso8601String(),
       'qrScanValue': ?qrScanValue,
-      if (capture != null) ...{
-        'capturedAt': capture.capturedAt.toUtc().toIso8601String(),
-        'locationAvailable': capture.fix != null,
-        if (capture.fix != null) ...{
-          'latitude': capture.fix!.lat,
-          'longitude': capture.fix!.lng,
-          'accuracyM': capture.fix!.accuracyM,
-        },
-      },
+      if (capture != null) ..._captureFields(capture),
     });
     return _api.post(
       '/api/v1/shipments/${shipment.id}/pod/verify',
@@ -120,6 +165,24 @@ class PodRepository {
       parse: (d) => PodVerification.fromJson(jMap(d)),
     );
   }
+
+  /// Uploads one proof photo (up to 5 per delivery attempt). Answers this attempt's photos, oldest first. A
+  /// gallery pick has no fix: it carries the pick time and `locationAvailable=false`.
+  Future<List<ProofPhoto>> addProofPhoto({
+    required String shipmentId,
+    required Uint8List jpeg,
+    required PodCapture capture,
+  }) {
+    final form = FormData.fromMap({
+      'photo': MultipartFile.fromBytes(jpeg, filename: 'proof.jpg', contentType: DioMediaType('image', 'jpeg')),
+      ..._captureFields(capture),
+    });
+    return _api.post('/api/v1/shipments/$shipmentId/pod/proof-photos', body: form, parse: _proofList);
+  }
+
+  /// Every proof photo of the shipment (all attempts), newest first.
+  Future<List<ProofPhoto>> proofPhotos(String shipmentId) =>
+      _api.get('/api/v1/shipments/$shipmentId/pod/proof-photos', parse: _proofList);
 
   /// Closes the delivery. Only this call changes the shipment's status; the
   /// server checks it is OUT_FOR_DELIVERY and on a DRS.

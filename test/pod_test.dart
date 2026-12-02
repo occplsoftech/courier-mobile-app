@@ -8,7 +8,6 @@ import 'package:branch_ops/app.dart';
 import 'package:branch_ops/features/auth/application/auth_controller.dart';
 import 'package:branch_ops/features/duty/data/duty_location.dart';
 import 'package:branch_ops/features/pod/data/pod_capture.dart';
-import 'package:branch_ops/features/pod/presentation/pod_page.dart';
 import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -406,6 +405,18 @@ void main() {
     for (final k in ['capturedAt', 'latitude', 'longitude', 'accuracyM', 'locationAvailable']) {
       expect(fields.containsKey(k), isFalse, reason: k);
     }
+  });
+
+  testWidgets('a proof photo never stands in for the POD photo', (tester) async {
+    final server = _Server();
+    await _open(tester, server);
+    expect(find.text('Proof photos (optional, up to 5)'), findsOneWidget);
+    await tester.tap(find.text('Add photo'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Complete delivery'), findsNothing, reason: 'still no POD');
+    expect(find.text('Upload POD'), findsOneWidget);
+    expect(server.uploads, isEmpty, reason: 'nothing went to the POD verify endpoint');
   });
 
   testWidgets('server 400 on deliver shows its message', (tester) async {

@@ -23,14 +23,7 @@ import 'failed_delivery.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
 import '../data/pod_capture.dart';
-
-/// Picks the camera / gallery image. Overridable in tests.
-final podImagePickerProvider = Provider<Future<Uint8List?> Function(ImageSource source)>((ref) {
-  return (source) async {
-    final file = await ImagePicker().pickImage(source: source, imageQuality: 70, maxWidth: 1600);
-    return file?.readAsBytes();
-  };
-});
+import 'proof_photos_section.dart';
 
 /// POD: find the shipment, upload proof, then close the delivery on the server.
 class PodPage extends ConsumerStatefulWidget {
@@ -56,9 +49,8 @@ class _PodPageState extends ConsumerState<PodPage> {
   bool _replacing = false;
   Uint8List? _photo;
   PodCapture? _capture;
-  Future<PodFix?>? _fix;
-  DateTime? _fixAt;
-  String? _capturing;
+  late final PodCamera _camera;
+  ProofPhotosController? _proof;
   double? _progress;
   bool _uploading = false;
 
@@ -69,16 +61,31 @@ class _PodPageState extends ConsumerState<PodPage> {
   bool _delivering = false;
   ShipmentDetail? _done;
 
+  /// What the camera is doing now ("Getting location…" / "Stamping photo…"); null when idle.
+  String? get _capturing => _camera.stage;
+
   @override
   void initState() {
     super.initState();
+    // Providers are read once here: a location fix can arrive after the page is gone, when `ref` may not be used.
+    _camera = PodCamera(
+      clock: ref.read(podClockProvider),
+      locate: ref.read(podLocationProvider),
+      stamp: ref.read(podStampRunnerProvider),
+    )..addListener(_onCamera);
     if (widget.shipmentId != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _load(byId: widget.shipmentId));
     }
   }
 
+  void _onCamera() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    _proof?.dispose();
+    _camera.dispose();
     _awb.dispose();
     _receiver.dispose();
     _remarks.dispose();
@@ -95,12 +102,13 @@ class _PodPageState extends ConsumerState<PodPage> {
       _pod = null;
       _photo = null;
       _capture = null;
-      _fix = null;
-      _fixAt = null;
+      _proof?.dispose();
+      _proof = null;
+      _camera.forgetFix();
       _replacing = false;
       _signature.clear();
     });
-    if (ref.read(sessionProvider)?.isDeliveryPerson ?? false) unawaited(_requestFix());
+    if (ref.read(sessionProvider)?.isDeliveryPerson ?? false) unawaited(_camera.warmUp());
     try {
       final repo = ref.read(shipmentRepositoryProvider);
       final s = byId != null ? await repo.byId(byId) : await repo.byAwb(awb!);
@@ -118,7 +126,14 @@ class _PodPageState extends ConsumerState<PodPage> {
       setState(() {
         _shipment = s;
         _pod = pod;
+        _proof = ProofPhotosController(
+          shipmentId: s.id,
+          trackingNumber: s.trackingNumber,
+          camera: _camera,
+          repo: ref.read(podRepositoryProvider),
+        );
       });
+      unawaited(_proof!.load());
     } catch (e) {
       if (mounted) {
         setState(
@@ -132,34 +147,8 @@ class _PodPageState extends ConsumerState<PodPage> {
     }
   }
 
-  /// Asks for a location fix and remembers when it arrived. Providers are read up front: the fix can arrive after
-  /// the page is gone, when `ref` may no longer be used.
-  Future<PodFix?> _requestFix() {
-    _fixAt = null;
-    final clock = ref.read(podClockProvider);
-    return _fix = ref.read(podLocationProvider)().then((f) {
-      if (f != null) _fixAt = clock();
-      return f;
-    });
-  }
-
-  /// The warm-up fix when it is fresh, else a new request with the full wait.
-  Future<PodFix?> _freshFix(DateTime Function() clock) async {
-    final warm = _fix;
-    if (warm != null) {
-      final f = await warm;
-      final at = _fixAt;
-      if (f != null && at != null && clock().difference(at) < podFixMaxAge) return f;
-    }
-    if (!mounted) return null;
-    return _requestFix();
-  }
-
   Future<void> _pick(ImageSource source) async {
     if (_capturing != null) return;
-    // Read before any await (no `ref` use after the page may have been disposed).
-    final clock = ref.read(podClockProvider);
-    final stamp = ref.read(podStampRunnerProvider);
     final bytes = await ref.read(podImagePickerProvider)(source);
     if (bytes == null || !mounted) return;
     if (source != ImageSource.camera) {
@@ -169,22 +158,16 @@ class _PodPageState extends ConsumerState<PodPage> {
       });
       return;
     }
-    final capturedAt = clock();
     final shipment = _shipment;
     final seq = _loadSeq;
     // The page moved on to another shipment (or none) while this capture ran: drop it.
     bool stale() => seq != _loadSeq || _shipment?.id != shipment?.id;
-    setState(() => _capturing = 'Getting location…');
     try {
-      final fix = await _freshFix(clock);
-      if (!mounted || stale()) return;
-      setState(() => _capturing = 'Stamping photo…');
-      final capture = PodCapture(capturedAt: capturedAt, fix: fix);
-      final photo = await stamp(bytes, podStampLines(capture, shipment?.trackingNumber ?? ''));
-      if (!mounted || stale()) return;
+      final shot = await _camera.capture(bytes, trackingNumber: shipment?.trackingNumber ?? '', isStale: stale);
+      if (shot == null || !mounted) return;
       setState(() {
-        _photo = photo;
-        _capture = capture;
+        _photo = shot.jpeg;
+        _capture = shot.capture;
       });
     } catch (_) {
       // Any decode/encode or isolate failure (image's ImageException, RangeError, ...), not only FormatException.
@@ -194,8 +177,6 @@ class _PodPageState extends ConsumerState<PodPage> {
         _capture = null;
       });
       showFailure(context, const ApiException(ApiErrorKind.validation, 'Photo could not be processed. Retake it.'));
-    } finally {
-      if (mounted) setState(() => _capturing = null);
     }
   }
 
@@ -259,6 +240,19 @@ class _PodPageState extends ConsumerState<PodPage> {
   Future<void> _complete() async {
     final s = _shipment;
     if (s == null || _delivering) return;
+    if (_proof?.hasPending ?? false) {
+      final deliver = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Deliver without the remaining proof photos?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Wait')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Deliver')),
+          ],
+        ),
+      );
+      if (deliver != true || !mounted) return;
+    }
     final ok = await confirmAction(
       context,
       title: 'Complete delivery?',
@@ -300,6 +294,8 @@ class _PodPageState extends ConsumerState<PodPage> {
       setState(() {
         _loadSeq++;
         _shipment = null;
+        _proof?.dispose();
+        _proof = null;
         _pod = null;
         _photo = null;
         _capture = null;
@@ -514,6 +510,8 @@ class _PodPageState extends ConsumerState<PodPage> {
         if (_replacing)
           TextButton(onPressed: () => setState(() => _replacing = false), child: const Text('Keep the existing POD')),
       ],
+      if (s.status == 'OUT_FOR_DELIVERY' && _proof != null)
+        ProofPhotosSection(key: ValueKey(_proof), controller: _proof!, cameraOnly: cameraOnly),
       if (podReady) ...[
         const SizedBox(height: 12),
         TextField(

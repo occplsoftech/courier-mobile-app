@@ -1,8 +1,8 @@
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image/image.dart' as img;
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
 /// A GPS fix taken while capturing a POD photo.
@@ -27,9 +27,7 @@ List<String> podStampLines(PodCapture c, String trackingNumber) {
   final f = c.fix;
   return [
     DateFormat('dd MMM yyyy, HH:mm:ss').format(c.capturedAt.toLocal()),
-    f == null
-        ? 'Location not available'
-        : '${f.lat.toStringAsFixed(6)}, ${f.lng.toStringAsFixed(6)} ±${f.accuracyM} m',
+    f == null ? 'Location not available' : '${f.lat.toStringAsFixed(6)}, ${f.lng.toStringAsFixed(6)} ±${f.accuracyM} m',
     trackingNumber,
   ];
 }
@@ -92,3 +90,91 @@ final podStampRunnerProvider = Provider<Future<Uint8List> Function(Uint8List jpe
 
 /// A warm-up fix older than this is not used for a capture.
 const podFixMaxAge = Duration(minutes: 2);
+
+/// The camera → fresh fix → stamp step, shared by the POD photo and the proof photos. Holds the warm-up location
+/// fix and the capture stage ("Getting location…" / "Stamping photo…", null when idle). Providers are read once by
+/// the owner, so a fix arriving after the page is gone never touches `ref`.
+class PodCamera extends ChangeNotifier {
+  PodCamera({required this.clock, required this.locate, required this.stamp});
+
+  final DateTime Function() clock;
+  final Future<PodFix?> Function() locate;
+  final Future<Uint8List> Function(Uint8List jpeg, List<String> lines) stamp;
+
+  Future<PodFix?>? _fix;
+  DateTime? _fixAt;
+  String? _stage;
+  bool _disposed = false;
+
+  /// What the capture is doing now; null when no capture is running.
+  String? get stage => _stage;
+
+  /// Asks for a location fix and remembers when it arrived.
+  Future<PodFix?> warmUp() {
+    _fixAt = null;
+    return _fix = locate().then((f) {
+      if (f != null) _fixAt = clock();
+      return f;
+    });
+  }
+
+  /// Forgets the warm-up fix (another shipment is being opened).
+  void forgetFix() {
+    _fix = null;
+    _fixAt = null;
+  }
+
+  /// The warm-up fix when it is fresh, else a new request with the full wait.
+  Future<PodFix?> _freshFix() async {
+    final warm = _fix;
+    if (warm != null) {
+      final f = await warm;
+      final at = _fixAt;
+      if (f != null && at != null && clock().difference(at) < podFixMaxAge) return f;
+    }
+    if (_disposed) return null;
+    return warmUp();
+  }
+
+  void _setStage(String? v) {
+    _stage = v;
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Fresh fix, then the stamp burned into [photo]. Returns null when the camera was disposed or [isStale] says
+  /// the caller moved on. Throws when the photo cannot be processed.
+  Future<({Uint8List jpeg, PodCapture capture})?> capture(
+    Uint8List photo, {
+    required String trackingNumber,
+    bool Function()? isStale,
+  }) async {
+    bool gone() => _disposed || (isStale?.call() ?? false);
+    final capturedAt = clock();
+    _setStage('Getting location…');
+    try {
+      final fix = await _freshFix();
+      if (gone()) return null;
+      _setStage('Stamping photo…');
+      final capture = PodCapture(capturedAt: capturedAt, fix: fix);
+      final jpeg = await stamp(photo, podStampLines(capture, trackingNumber));
+      if (gone()) return null;
+      return (jpeg: jpeg, capture: capture);
+    } finally {
+      if (!_disposed) _setStage(null);
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}
+
+/// Picks the camera / gallery image. Overridable in tests.
+final podImagePickerProvider = Provider<Future<Uint8List?> Function(ImageSource source)>((ref) {
+  return (source) async {
+    final file = await ImagePicker().pickImage(source: source, imageQuality: 70, maxWidth: 1600);
+    return file?.readAsBytes();
+  };
+});
