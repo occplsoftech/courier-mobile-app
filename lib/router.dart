@@ -14,6 +14,7 @@ import 'features/drs/presentation/delivery_page.dart';
 import 'features/drs/presentation/drs_run_page.dart';
 import 'features/drs/presentation/new_drs_page.dart';
 import 'features/drs/presentation/receive_page.dart';
+import 'features/duty/application/duty_controller.dart';
 import 'features/loading_sheet/presentation/loading_sheet_detail_page.dart';
 import 'features/loading_sheet/presentation/loading_sheets_page.dart';
 import 'features/loading_sheet/presentation/new_loading_sheet_page.dart';
@@ -52,6 +53,12 @@ const _routePermissions = {
 /// Failed-attempt recording is a sheet on the run page, not a route.
 const _deliveryPersonRoutes = ['/home', '/drs/run', '/pod'];
 
+/// Release 2: a delivery person opens a run or POD only while on duty.
+const _onDutyRoutes = ['/drs/run', '/pod'];
+
+/// App-wide messenger, so a redirect can explain itself.
+final rootMessengerKey = GlobalKey<ScaffoldMessengerState>();
+
 bool _allowed(Session session, String location) {
   if (session.isDeliveryPerson) {
     return _deliveryPersonRoutes.contains(location) || location.startsWith('/shipments/');
@@ -62,15 +69,28 @@ bool _allowed(Session session, String location) {
   return true;
 }
 
+String _offDutyHome() {
+  WidgetsBinding.instance.addPostFrameCallback(
+    (_) => rootMessengerKey.currentState
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text(dutyRequiredMessage))),
+  );
+  return '/home';
+}
+
 final routerProvider = Provider<GoRouter>((ref) {
   // Re-run redirects whenever the auth state changes (login, logout, expiry).
   final authChanges = ValueNotifier<AuthState>(ref.read(authControllerProvider));
   ref.listen(authControllerProvider, (_, next) => authChanges.value = next);
   ref.onDispose(authChanges.dispose);
+  // Also re-check when going on or off duty (not on every fix): leaving duty closes an open run or POD.
+  final onDuty = ValueNotifier<bool>(ref.read(dutyControllerProvider) is OnDuty);
+  ref.listen(dutyControllerProvider, (_, next) => onDuty.value = next is OnDuty);
+  ref.onDispose(onDuty.dispose);
 
   final router = GoRouter(
     initialLocation: '/home',
-    refreshListenable: authChanges,
+    refreshListenable: Listenable.merge([authChanges, onDuty]),
     redirect: (context, state) {
       final auth = authChanges.value;
       final at = state.matchedLocation;
@@ -79,6 +99,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         AuthSignedOut() => at == '/login' ? null : '/login',
         AuthSignedIn(:final session) when session.operatingBranchId == null => at == '/no-branch' ? null : '/no-branch',
         AuthSignedIn(:final session) when !_allowed(session, at) => '/home',
+        AuthSignedIn(:final session) when session.isDeliveryPerson && _onDutyRoutes.contains(at) && !onDuty.value =>
+          _offDutyHome(),
         AuthSignedIn() => (at == '/login' || at == '/startup' || at == '/no-branch') ? '/home' : null,
       };
     },

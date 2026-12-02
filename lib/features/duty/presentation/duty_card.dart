@@ -1,0 +1,118 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+
+import '../../../core/network/api_exception.dart';
+import '../../../core/theme/app_theme.dart';
+import '../application/duty_controller.dart';
+import 'duty_disclosure_page.dart';
+
+String _hm(DateTime t) => DateFormat('HH:mm').format(t.toLocal());
+
+/// Start / End duty on the delivery-person home, above the runs.
+class DutyCard extends ConsumerWidget {
+  const DutyCard({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final duty = ref.watch(dutyControllerProvider);
+
+    Future<void> start() async {
+      if (!await DutyDisclosurePage.show(context)) return;
+      await ref.read(dutyControllerProvider.notifier).start();
+    }
+
+    Future<void> end() async {
+      final sure = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('End duty?'),
+          content: const Text('Location sharing stops and your runs close until you start duty again.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: const Text('End duty')),
+          ],
+        ),
+      );
+      if (sure != true) return;
+      try {
+        await ref.read(dutyControllerProvider.notifier).end();
+      } on ApiException catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Duty not ended. ${e.message}')));
+        }
+      }
+    }
+
+    final (color, icon, title, lines, button) = switch (duty) {
+      OnDuty(:final duty, :final lastFix, :final queued) => (
+        AppColors.success,
+        Icons.my_location,
+        'On duty since ${_hm(duty.startedAt)}',
+        [
+          lastFix == null
+              ? 'Waiting for location…'
+              : '${lastFix.lat.toStringAsFixed(6)}, ${lastFix.lng.toStringAsFixed(6)} ±${lastFix.accuracyM} m · ${_hm(lastFix.at)}',
+          if (queued > 0) '$queued queued',
+        ],
+        OutlinedButton.icon(
+          onPressed: end,
+          icon: const Icon(Icons.stop_circle_outlined),
+          label: const Text('End duty'),
+        ),
+      ),
+      Starting() => (
+        AppColors.neutral,
+        Icons.location_searching,
+        'Starting duty…',
+        const <String>[],
+        const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2.5)),
+      ),
+      DutyError(:final message) => (
+        AppColors.danger,
+        Icons.location_disabled,
+        'Off duty',
+        [message],
+        FilledButton.icon(onPressed: start, icon: const Icon(Icons.play_arrow), label: const Text('Start duty')),
+      ),
+      OffDuty() => (
+        AppColors.neutral,
+        Icons.location_off_outlined,
+        'Off duty',
+        const ['Start duty to open your runs. Your location is shared with your branch only while on duty.'],
+        FilledButton.icon(onPressed: start, icon: const Icon(Icons.play_arrow), label: const Text('Start duty')),
+      ),
+    };
+
+    return Card(
+      margin: const EdgeInsets.only(top: 8, bottom: 4),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, color: color),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                ),
+              ],
+            ),
+            for (final line in lines)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  line,
+                  style: TextStyle(color: duty is DutyError ? AppColors.danger : AppColors.textSecondary, fontSize: 13),
+                ),
+              ),
+            const SizedBox(height: 12),
+            Align(alignment: Alignment.centerRight, child: button),
+          ],
+        ),
+      ),
+    );
+  }
+}

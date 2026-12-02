@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -6,12 +7,15 @@ import 'package:branch_ops/core/network/api_client.dart';
 import 'package:branch_ops/core/network/auth_interceptor.dart';
 import 'package:branch_ops/core/storage/secure_store.dart';
 import 'package:branch_ops/features/auth/application/auth_controller.dart';
+import 'package:branch_ops/features/duty/data/duty_location.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// In-memory replacement for the device keystore.
 class MemoryStore extends SecureStore {
@@ -148,7 +152,9 @@ Future<ProviderContainer> pumpSignedInApp(
   String branchId = 'branch-1',
   List<String> roles = const ['BOOKING_OPERATOR'],
   List<Override> overrides = const [],
+  Map<String, Object> prefs = const {},
 }) async {
+  SharedPreferences.setMockInitialValues(prefs);
   tester.view.physicalSize = const Size(400, 900);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -179,3 +185,67 @@ Future<ProviderContainer> pumpSignedInApp(
   await tester.pumpAndSettle();
   return ProviderScope.containerOf(tester.element(find.byType(BranchOpsApp)));
 }
+
+/// Device location for duty, driven by the test: no platform channels.
+class FakeDutyLocation implements DutyLocationSource {
+  bool enabled = true;
+  LocationPermission permission = LocationPermission.whileInUse;
+
+  /// What the permission prompt answers.
+  LocationPermission onRequest = LocationPermission.whileInUse;
+  int permissionRequests = 0;
+  int notificationRequests = 0;
+  int streamsOpened = 0;
+  final _positions = StreamController<Position>.broadcast();
+
+  /// True while the app listens, i.e. the foreground service would be running.
+  bool get tracking => _positions.hasListener;
+
+  void emit(double lat, double lng, {double accuracy = 12}) => _positions.add(
+    Position(
+      latitude: lat,
+      longitude: lng,
+      timestamp: DateTime.utc(2026, 12, 2, 10),
+      accuracy: accuracy,
+      altitude: 0,
+      altitudeAccuracy: 0,
+      heading: 0,
+      headingAccuracy: 0,
+      speed: 2.5,
+      speedAccuracy: 0,
+    ),
+  );
+
+  @override
+  Future<bool> serviceEnabled() async => enabled;
+
+  @override
+  Future<LocationPermission> checkPermission() async => permission;
+
+  @override
+  Future<LocationPermission> requestPermission() async {
+    permissionRequests++;
+    return permission = onRequest;
+  }
+
+  @override
+  Future<bool> requestNotificationPermission() async {
+    notificationRequests++;
+    return true;
+  }
+
+  @override
+  Stream<Position> positions() {
+    streamsOpened++;
+    return _positions.stream;
+  }
+}
+
+/// courier-service `DutyResponse` for an open session.
+Map<String, dynamic> dutyJson({String id = 'duty-1', String startedAt = '2026-12-02T10:00:00Z'}) => {
+  'id': id,
+  'startedAt': startedAt,
+  'endedAt': null,
+  'endReason': null,
+  'branchId': 'branch-1',
+};

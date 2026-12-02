@@ -1,6 +1,9 @@
 package com.softech.branch_ops
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import com.google.mlkit.common.MlKitException
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
@@ -13,9 +16,18 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
+private const val NOTIFICATION_REQUEST = 7301
+
 class MainActivity : FlutterActivity() {
+    private var pendingNotification: MethodChannel.Result? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Android 13+: the on-duty foreground-service notification needs POST_NOTIFICATIONS.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "branch_ops/notifications")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "request") requestNotifications(result) else result.notImplemented()
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "branch_ops/text_reader")
             .setMethodCallHandler { call, result ->
                 val path = call.argument<String>("path")
@@ -25,6 +37,28 @@ class MainActivity : FlutterActivity() {
                     else -> readText(path, result)
                 }
             }
+    }
+
+    private fun requestNotifications(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        ) {
+            result.success(true)
+            return
+        }
+        if (pendingNotification != null) {
+            result.error("busy", "A notification request is already open", null)
+            return
+        }
+        pendingNotification = result
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_REQUEST)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != NOTIFICATION_REQUEST) return
+        pendingNotification?.success(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+        pendingNotification = null
     }
 
     /** Reads a photo on the device: English first, Hindi / Marathi when that script is present. */

@@ -1,0 +1,70 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Location sampling while on duty: about every 60 s, at most one point per
+/// 25 m, through geolocator's foreground service with a permanent notification.
+final dutyLocationSettings = AndroidSettings(
+  accuracy: LocationAccuracy.high,
+  intervalDuration: const Duration(seconds: 60),
+  distanceFilter: 25,
+  foregroundNotificationConfig: const ForegroundNotificationConfig(
+    notificationTitle: 'On duty',
+    notificationText: 'Sharing your location with your branch',
+    enableWakeLock: true,
+    setOngoing: true,
+  ),
+);
+
+/// Device location for duty. Behind a provider so tests never touch platform channels.
+abstract class DutyLocationSource {
+  Future<bool> serviceEnabled();
+
+  Future<LocationPermission> checkPermission();
+
+  /// Asks for "While using the app" location. Background location is never requested.
+  Future<LocationPermission> requestPermission();
+
+  /// Android 13+: asks to post notifications so the on-duty notification shows.
+  /// True when allowed (or not needed on older Android).
+  Future<bool> requestNotificationPermission();
+
+  /// Starts the foreground service; cancelling the subscription stops it.
+  Stream<Position> positions();
+}
+
+class GeolocatorDutyLocation implements DutyLocationSource {
+  static const _notifications = MethodChannel('branch_ops/notifications');
+
+  @override
+  Future<bool> serviceEnabled() => Geolocator.isLocationServiceEnabled();
+
+  @override
+  Future<LocationPermission> checkPermission() => Geolocator.checkPermission();
+
+  @override
+  Future<LocationPermission> requestPermission() => Geolocator.requestPermission();
+
+  @override
+  Future<bool> requestNotificationPermission() async {
+    try {
+      return await _notifications.invokeMethod<bool>('request') ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  @override
+  Stream<Position> positions() => Geolocator.getPositionStream(locationSettings: dutyLocationSettings);
+}
+
+final dutyLocationSourceProvider = Provider<DutyLocationSource>((ref) => GeolocatorDutyLocation());
+
+/// Clock for point timestamps. Overridable in tests.
+final dutyClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+
+/// Device storage for the offline location queue.
+final sharedPreferencesProvider = FutureProvider<SharedPreferences>((ref) => SharedPreferences.getInstance());

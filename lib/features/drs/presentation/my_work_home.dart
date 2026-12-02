@@ -6,6 +6,8 @@ import '../../../core/format.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/ui.dart';
+import '../../duty/application/duty_controller.dart';
+import '../../duty/presentation/duty_card.dart';
 import '../data/drs_repository.dart';
 import '../data/my_work_repository.dart';
 
@@ -32,6 +34,7 @@ class MyWorkHome extends ConsumerWidget {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             children: [
+              const DutyCard(),
               const _Heading("Today's runs"),
               ...switch (runs) {
                 AsyncData(:final value) when value.isEmpty => [
@@ -70,29 +73,33 @@ class _Heading extends StatelessWidget {
   );
 }
 
-class _RunCard extends StatelessWidget {
+class _RunCard extends ConsumerWidget {
   const _RunCard({required this.run});
 
   final DrsRun run;
 
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context, WidgetRef ref) => Padding(
     padding: const EdgeInsets.only(bottom: 10),
     child: AccentCard(
       color: run.pendingCount == 0 ? AppColors.success : AppColors.orange,
       icon: Icons.delivery_dining_outlined,
       title: run.drsNumber ?? 'DRS',
-      // Open the run with its own date: the list spans two days.
-      onTap: () => context.push(
-        Uri(
-          path: '/drs/run',
-          queryParameters: {
-            'user': run.deliveryUserId,
-            'branch': run.deliveryBranchId,
-            'date': Fmt.apiDate(run.runDate),
-          },
-        ).toString(),
-      ),
+      // Open the run with its own date: the list spans two days. Runs open only on duty.
+      onTap: () => ref.read(dutyControllerProvider) is! OnDuty
+          ? (ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(const SnackBar(content: Text(dutyRequiredMessage))))
+          : context.push(
+              Uri(
+                path: '/drs/run',
+                queryParameters: {
+                  'user': run.deliveryUserId,
+                  'branch': run.deliveryBranchId,
+                  'date': Fmt.apiDate(run.runDate),
+                },
+              ).toString(),
+            ),
       children: [
         Text(Fmt.date(run.runDate), style: const TextStyle(fontWeight: FontWeight.w600)),
         const SizedBox(height: 6),
