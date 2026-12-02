@@ -64,6 +64,11 @@ class _PodPageState extends ConsumerState<PodPage> {
   /// What the camera is doing now ("Getting location…" / "Stamping photo…"); null when idle.
   String? get _capturing => _camera.stage;
 
+  /// Installed (true) / not installed (false) for a shipment booked with installation; null until the person picks one.
+  bool? _installed;
+
+  bool get _needsInstallation => (_shipment?.installationRequired ?? false) && _shipment?.installationStatus == null;
+
   @override
   void initState() {
     super.initState();
@@ -106,6 +111,7 @@ class _PodPageState extends ConsumerState<PodPage> {
       _proof = null;
       _camera.forgetFix();
       _replacing = false;
+      _installed = null;
       _signature.clear();
     });
     if (ref.read(sessionProvider)?.isDeliveryPerson ?? false) unawaited(_camera.warmUp());
@@ -253,10 +259,18 @@ class _PodPageState extends ConsumerState<PodPage> {
       );
       if (deliver != true || !mounted) return;
     }
+
+    if (_needsInstallation && _installed == null) return;
+    final installation = !_needsInstallation
+        ? ''
+        : _installed!
+        ? ' Installation done.'
+        : ' Installation not done.';
     final ok = await confirmAction(
       context,
       title: 'Complete delivery?',
-      message: '${s.trackingNumber} delivered to ${_receiver.text.trim()}. The server confirms the status.',
+      message:
+          '${s.trackingNumber} delivered to ${_receiver.text.trim()}.$installation The server confirms the status.',
       confirmLabel: 'Complete',
     );
     if (!ok || !mounted) return;
@@ -264,7 +278,12 @@ class _PodPageState extends ConsumerState<PodPage> {
     try {
       final result = await ref
           .read(podRepositoryProvider)
-          .deliver(shipmentId: s.id, receiverName: _receiver.text.trim(), remarks: _remarks.text);
+          .deliver(
+            shipmentId: s.id,
+            receiverName: _receiver.text.trim(),
+            remarks: _remarks.text,
+            installed: _needsInstallation ? _installed : null,
+          );
       if (mounted) setState(() => _done = result);
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -518,9 +537,29 @@ class _PodPageState extends ConsumerState<PodPage> {
           controller: _remarks,
           decoration: const InputDecoration(labelText: 'Delivery remarks (optional)'),
         ),
+        if (_needsInstallation) ...[
+          const SizedBox(height: 16),
+          const Text('Installation', style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 4),
+          const Text(
+            'The customer asked for installation. Installed adds the installation charge.',
+            style: TextStyle(fontSize: 12),
+          ),
+          const SizedBox(height: 8),
+          SegmentedButton<bool>(
+            key: const Key('installation'),
+            emptySelectionAllowed: true,
+            segments: const [
+              ButtonSegment(value: true, label: Text('Installed'), icon: Icon(Icons.build_circle_outlined)),
+              ButtonSegment(value: false, label: Text('Not installed'), icon: Icon(Icons.block)),
+            ],
+            selected: {?_installed},
+            onSelectionChanged: (v) => setState(() => _installed = v.isEmpty ? null : v.first),
+          ),
+        ],
         const SizedBox(height: 16),
         FilledButton.icon(
-          onPressed: _delivering ? null : _complete,
+          onPressed: _delivering || (_needsInstallation && _installed == null) ? null : _complete,
           icon: _delivering
               ? const SizedBox(
                   width: 20,
