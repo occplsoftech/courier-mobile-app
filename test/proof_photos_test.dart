@@ -6,6 +6,7 @@ import 'package:branch_ops/core/network/api_client.dart';
 import 'package:branch_ops/core/network/auth_interceptor.dart';
 import 'package:branch_ops/core/storage/secure_store.dart';
 import 'package:branch_ops/features/auth/application/auth_controller.dart';
+import 'package:branch_ops/features/duty/data/duty_location.dart';
 import 'package:branch_ops/features/pod/data/pod_capture.dart';
 import 'package:branch_ops/features/pod/presentation/proof_photos_section.dart';
 import 'package:branch_ops/router.dart';
@@ -15,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fakes.dart';
 
@@ -84,6 +86,8 @@ class _Server {
         if (failures.isNotEmpty) return failures.removeAt(0);
         stored++;
         return (status: 200, body: ok([for (var i = 1; i <= stored; i++) _proofJson(i)]));
+      case '/api/v1/me/duty':
+        return (status: 200, body: ok(dutyJson())); // POD opens only on duty
       case '/api/v1/shipment-movement/deliver':
         delivers.add(r);
         return (status: 200, body: ok(_shipment('DELIVERED')));
@@ -105,6 +109,7 @@ Future<void> _open(
   tester.view.physicalSize = const Size(420, 1800);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
+  SharedPreferences.setMockInitialValues({});
   final adapter = FakeAdapter(server.handle);
   Dio dio() => Dio(BaseOptions(baseUrl: 'https://api.test'))..httpClientAdapter = adapter;
   await tester.pumpWidget(
@@ -126,6 +131,7 @@ Future<void> _open(
         podLocationProvider.overrideWithValue(locate ?? () async => fix),
         podClockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 1, 10, 15, 30)),
         podStampRunnerProvider.overrideWithValue(stamp ?? (jpeg, lines) async => burnStamp(jpeg, lines)),
+        dutyLocationSourceProvider.overrideWithValue(FakeDutyLocation()),
       ],
       child: const BranchOpsApp(),
     ),
