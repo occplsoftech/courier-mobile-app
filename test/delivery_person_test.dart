@@ -109,6 +109,42 @@ void main() {
     expect(drsRun.queryParameters['deliveryUserId'], 'u-1');
   });
 
+  testWidgets('run card shows failed count', (t) async {
+    await pumpSignedInApp(
+      t,
+      server(
+        runs: [
+          {
+            'deliveryUserId': 'u-1',
+            'deliveryBranchId': 'branch-1',
+            'runDate': _day(DateTime.now()),
+            'drsNumber': 'DRS-001',
+            'shipmentCount': 5,
+            'deliveredCount': 2,
+            'pendingCount': 1,
+            'failedCount': 2,
+          },
+          {
+            'deliveryUserId': 'u-1',
+            'deliveryBranchId': 'branch-1',
+            'runDate': _day(DateTime.now().subtract(const Duration(days: 1))),
+            'drsNumber': 'DRS-000',
+            'shipmentCount': 4,
+            'deliveredCount': 4,
+            'pendingCount': 0,
+            'failedCount': 0,
+          },
+        ],
+      ),
+      roles: const ['DELIVERY_PERSON'],
+      permissions: _perms,
+    );
+
+    expect(find.text('2 failed'), findsOneWidget);
+    expect(find.text('0 failed'), findsNothing);
+    expect(find.textContaining('failed'), findsOneWidget, reason: 'only the run with failures shows a chip');
+  });
+
   testWidgets('THCs read-only', (t) async {
     await pumpSignedInApp(t, server(), roles: const ['DELIVERY_PERSON'], permissions: _perms);
 

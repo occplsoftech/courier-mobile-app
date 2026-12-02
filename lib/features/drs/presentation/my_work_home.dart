@@ -103,6 +103,7 @@ class _RunCard extends StatelessWidget {
             _Chip('${run.shipmentCount} total', AppColors.indigo),
             _Chip('${run.deliveredCount} delivered', AppColors.success),
             _Chip('${run.pendingCount} pending', AppColors.orange),
+            if (run.failedCount > 0) _Chip('${run.failedCount} failed', AppColors.danger),
           ],
         ),
       ],
