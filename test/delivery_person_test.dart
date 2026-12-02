@@ -109,6 +109,42 @@ void main() {
     expect(drsRun.queryParameters['deliveryUserId'], 'u-1');
   });
 
+  testWidgets('run card shows failed count', (t) async {
+    await pumpSignedInApp(
+      t,
+      server(
+        runs: [
+          {
+            'deliveryUserId': 'u-1',
+            'deliveryBranchId': 'branch-1',
+            'runDate': _day(DateTime.now()),
+            'drsNumber': 'DRS-001',
+            'shipmentCount': 5,
+            'deliveredCount': 2,
+            'pendingCount': 1,
+            'failedCount': 2,
+          },
+          {
+            'deliveryUserId': 'u-1',
+            'deliveryBranchId': 'branch-1',
+            'runDate': _day(DateTime.now().subtract(const Duration(days: 1))),
+            'drsNumber': 'DRS-000',
+            'shipmentCount': 4,
+            'deliveredCount': 4,
+            'pendingCount': 0,
+            'failedCount': 0,
+          },
+        ],
+      ),
+      roles: const ['DELIVERY_PERSON'],
+      permissions: _perms,
+    );
+
+    expect(find.text('2 failed'), findsOneWidget);
+    expect(find.text('0 failed'), findsNothing);
+    expect(find.textContaining('failed'), findsOneWidget, reason: 'only the run with failures shows a chip');
+  });
+
   testWidgets('THCs read-only', (t) async {
     await pumpSignedInApp(t, server(), roles: const ['DELIVERY_PERSON'], permissions: _perms);
 
@@ -186,5 +222,37 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('POD'), findsOneWidget);
     expect(find.text('Could not deliver'), findsOneWidget);
+  });
+
+  FakeHandler withWallet(FakeHandler base) => (r) async {
+    if (r.path != '/api/v1/branch-wallet') return base(r);
+    seen.add(r);
+    return (status: 200, body: ok({'availableBalance': 12500.5, 'holdBalance': 0}));
+  };
+
+  testWidgets('no branch wallet for delivery person', (t) async {
+    await pumpSignedInApp(t, withWallet(server()), roles: const ['DELIVERY_PERSON'], permissions: _perms);
+
+    expect(seen.where((r) => r.path == '/api/v1/branch-wallet'), isEmpty, reason: 'endpoint must not be called');
+    expect(find.byIcon(Icons.account_balance_wallet_outlined), findsNothing);
+    expect(find.text('₹12,500.50'), findsNothing);
+
+    await t.tap(find.byTooltip('Menu'));
+    await t.pumpAndSettle();
+    expect(find.text('₹12,500.50'), findsNothing);
+    expect(find.textContaining('Wallet'), findsNothing);
+    expect(seen.where((r) => r.path == '/api/v1/branch-wallet'), isEmpty);
+  });
+
+  testWidgets('branch manager still sees the branch wallet', (t) async {
+    await pumpSignedInApp(
+      t,
+      withWallet(server()),
+      roles: const ['BRANCH_MANAGER'],
+      permissions: const ['DASHBOARD_READ', 'SHIPMENT_READ', 'SHIPMENT_CREATE'],
+    );
+
+    expect(seen.where((r) => r.path == '/api/v1/branch-wallet'), isNotEmpty);
+    expect(find.text('₹12,500.50'), findsWidgets);
   });
 }

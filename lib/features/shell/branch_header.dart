@@ -24,9 +24,11 @@ class BranchWallet {
 }
 
 /// Refreshed by pull-to-refresh on Home and after a booking (prepaid bookings debit it).
+/// Delivery people never see the branch wallet, so the endpoint is not called for them.
 final branchWalletProvider = FutureProvider<BranchWallet?>((ref) async {
   final userId = ref.watch(sessionProvider.select((s) => s?.userId));
   if (userId == null) return null;
+  if (ref.watch(sessionProvider.select((s) => s?.isDeliveryPerson ?? false))) return null;
   return ref
       .watch(apiClientProvider)
       .get(
