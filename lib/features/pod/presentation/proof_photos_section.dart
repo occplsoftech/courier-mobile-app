@@ -62,7 +62,11 @@ class ProofPhotosController extends ChangeNotifier {
   int get count => uploaded.length + pending.length;
 
   /// Uploads still running or failed: leaving now would drop them.
-  bool get hasPending => pending.isNotEmpty;
+  /// A capture still running counts too: its photo would upload after the delivery is closed.
+  bool get hasPending => pending.isNotEmpty || _picking;
+
+  /// "Getting location…" / "Stamping photo…" while a proof capture runs, else null.
+  String? get captureStage => _picking ? camera.stage : null;
 
   bool get busy => _picking || camera.stage != null;
 
@@ -185,6 +189,12 @@ class _ProofPhotosSectionState extends ConsumerState<ProofPhotosSection> {
                 ],
               ),
             ),
+          if (c.captureStage != null) ...[
+            const LinearProgressIndicator(),
+            const SizedBox(height: 4),
+            Text(c.captureStage!, style: const TextStyle(fontSize: 12)),
+            const SizedBox(height: 8),
+          ],
           Row(
             children: [
               Expanded(

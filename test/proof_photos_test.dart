@@ -7,6 +7,7 @@ import 'package:branch_ops/core/network/auth_interceptor.dart';
 import 'package:branch_ops/core/storage/secure_store.dart';
 import 'package:branch_ops/features/auth/application/auth_controller.dart';
 import 'package:branch_ops/features/pod/data/pod_capture.dart';
+import 'package:branch_ops/features/pod/presentation/proof_photos_section.dart';
 import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -97,6 +98,7 @@ Future<void> _open(
   _Server server, {
   String route = '/pod?shipmentId=s1',
   PodFix? fix,
+  Future<PodFix?> Function()? locate,
   Future<Uint8List> Function(Uint8List jpeg, List<String> lines)? stamp,
   List<ImageSource>? picked,
 }) async {
@@ -121,7 +123,7 @@ Future<void> _open(
           picked?.add(source);
           return _jpegPhoto;
         }),
-        podLocationProvider.overrideWithValue(() async => fix),
+        podLocationProvider.overrideWithValue(locate ?? () async => fix),
         podClockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 1, 10, 15, 30)),
         podStampRunnerProvider.overrideWithValue(stamp ?? (jpeg, lines) async => burnStamp(jpeg, lines)),
       ],
@@ -350,6 +352,39 @@ void main() {
     expect(find.text('Retry'), findsNothing);
     expect(find.byIcon(Icons.error_outline), findsNothing);
     expect(_button(tester, 'Add photo').onPressed, isNotNull, reason: 'it no longer counts');
+  });
+
+  testWidgets('proof capture shows its progress inside the proof section', (tester) async {
+    final gate = Completer<PodFix?>();
+    await _open(tester, _Server(), locate: () => gate.future);
+    await _tap(tester, 'Add photo', settle: false);
+    await tester.pump();
+    expect(
+      find.descendant(of: find.byType(ProofPhotosSection), matching: find.text('Getting location…')),
+      findsOneWidget,
+    );
+    gate.complete(null);
+    await tester.pumpAndSettle();
+    expect(find.text('Getting location…'), findsNothing);
+  });
+
+  testWidgets('Complete delivery during a proof capture asks first', (tester) async {
+    final gate = Completer<PodFix?>();
+    final server = _Server();
+    await _open(tester, server, locate: () => gate.future);
+    await _tap(tester, 'Add photo', settle: false);
+    await tester.pump();
+
+    await _tap(tester, 'Complete delivery', settle: false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Deliver without the remaining proof photos?'), findsOneWidget);
+    await tester.tap(find.text('Wait'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(server.delivers, isEmpty);
+    gate.complete(null);
+    await tester.pumpAndSettle();
   });
 
   testWidgets('server 400 message shown', (tester) async {
