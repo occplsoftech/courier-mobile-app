@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image/image.dart' as img;
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
 /// A GPS fix taken while capturing a POD photo.
@@ -169,3 +170,11 @@ class PodCamera extends ChangeNotifier {
     super.dispose();
   }
 }
+
+/// Picks the camera / gallery image. Overridable in tests.
+final podImagePickerProvider = Provider<Future<Uint8List?> Function(ImageSource source)>((ref) {
+  return (source) async {
+    final file = await ImagePicker().pickImage(source: source, imageQuality: 70, maxWidth: 1600);
+    return file?.readAsBytes();
+  };
+});

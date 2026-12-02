@@ -65,6 +65,7 @@ class ProofPhoto {
     this.lng,
     this.accuracyM,
     required this.locationAvailable,
+    this.currentAttempt = false,
   });
 
   final String id;
@@ -75,6 +76,9 @@ class ProofPhoto {
   final int? accuracyM;
   final bool locationAvailable;
 
+  /// Taken during the current delivery attempt (counts towards the limit of 5).
+  final bool currentAttempt;
+
   factory ProofPhoto.fromJson(Map<String, dynamic> j) => ProofPhoto(
     id: j['id'] as String,
     url: j['url'] as String? ?? '',
@@ -83,6 +87,7 @@ class ProofPhoto {
     lng: jNum(j['longitude'])?.toDouble(),
     accuracyM: jInt(j['accuracyM']),
     locationAvailable: j['locationAvailable'] == true,
+    currentAttempt: j['currentAttempt'] == true,
   );
 }
 
@@ -90,7 +95,11 @@ List<ProofPhoto> _proofList(Object? d) => d is List ? [for (final e in d) ProofP
 
 /// The multipart fields every capture carries (POD photo and proof photos).
 Map<String, Object> _captureFields(PodCapture capture) => {
-  'capturedAt': capture.capturedAt.toUtc().toIso8601String(),
+  // Whole milliseconds, UTC: the server de-duplicates a re-sent capture on this exact value.
+  'capturedAt': DateTime.fromMillisecondsSinceEpoch(
+    capture.capturedAt.millisecondsSinceEpoch,
+    isUtc: true,
+  ).toIso8601String(),
   'locationAvailable': capture.fix != null,
   if (capture.fix != null) ...{
     'latitude': capture.fix!.lat,

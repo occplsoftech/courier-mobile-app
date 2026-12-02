@@ -25,14 +25,6 @@ import '../../auth/application/auth_controller.dart';
 import '../data/pod_capture.dart';
 import 'proof_photos_section.dart';
 
-/// Picks the camera / gallery image. Overridable in tests.
-final podImagePickerProvider = Provider<Future<Uint8List?> Function(ImageSource source)>((ref) {
-  return (source) async {
-    final file = await ImagePicker().pickImage(source: source, imageQuality: 70, maxWidth: 1600);
-    return file?.readAsBytes();
-  };
-});
-
 /// POD: find the shipment, upload proof, then close the delivery on the server.
 class PodPage extends ConsumerStatefulWidget {
   const PodPage({super.key, this.shipmentId});
@@ -141,6 +133,7 @@ class _PodPageState extends ConsumerState<PodPage> {
           repo: ref.read(podRepositoryProvider),
         );
       });
+      unawaited(_proof!.load());
     } catch (e) {
       if (mounted) {
         setState(

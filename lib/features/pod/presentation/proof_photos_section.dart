@@ -10,7 +10,6 @@ import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/ui.dart';
 import '../data/pod_capture.dart';
 import '../data/pod_repository.dart';
-import 'pod_page.dart';
 
 /// Most proof photos one delivery attempt takes (the server refuses a 6th).
 const proofPhotoLimit = 5;
@@ -46,6 +45,18 @@ class ProofPhotosController extends ChangeNotifier {
   final pending = <PendingProof>[];
   bool _picking = false;
   bool _disposed = false;
+
+  /// Shows the photos the server already holds for this attempt (the page was reopened). A failure is ignored:
+  /// the section still works, and the server's own limit still applies.
+  Future<void> load() async {
+    try {
+      final all = await repo.proofPhotos(shipmentId);
+      final current = all.where((p) => p.currentAttempt).toList().reversed.toList();
+      if (_disposed || current.length <= uploaded.length) return;
+      uploaded = current;
+      _changed();
+    } catch (_) {}
+  }
 
   /// Uploaded and pending photos both count towards the limit.
   int get count => uploaded.length + pending.length;
@@ -106,7 +117,16 @@ class ProofPhotosController extends ChangeNotifier {
       // Answers may cross: keep the longer list (it is this attempt's photos, oldest first).
       if (photos.length >= uploaded.length) uploaded = photos;
     } catch (e) {
-      item.failed = true;
+      // The server refused this photo (e.g. the 6th): retrying cannot help, so drop it. Network, timeout and 5xx
+      // keep it for Retry; the same capture time is re-sent, which the server de-duplicates.
+      final refused =
+          e is ApiException &&
+          (e.kind == ApiErrorKind.validation || e.kind == ApiErrorKind.forbidden || e.kind == ApiErrorKind.notFound);
+      if (refused) {
+        pending.remove(item);
+      } else {
+        item.failed = true;
+      }
       if (!_disposed) onError?.call(e);
     }
     _changed();

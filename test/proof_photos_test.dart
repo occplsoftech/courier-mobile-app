@@ -7,7 +7,6 @@ import 'package:branch_ops/core/network/auth_interceptor.dart';
 import 'package:branch_ops/core/storage/secure_store.dart';
 import 'package:branch_ops/features/auth/application/auth_controller.dart';
 import 'package:branch_ops/features/pod/data/pod_capture.dart';
-import 'package:branch_ops/features/pod/presentation/pod_page.dart';
 import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -55,6 +54,10 @@ class _Server {
   final proofs = <RequestOptions>[];
   final delivers = <RequestOptions>[];
   var stored = 0;
+  var getFails = false;
+
+  /// What GET returns (newest first); empty by default.
+  final existing = <Map<String, dynamic>>[];
 
   Future<FakeResponse> handle(RequestOptions r) async {
     switch (r.path) {
@@ -72,6 +75,9 @@ class _Server {
           body: ok({'id': 'pod-0', 'verificationStatus': 'PENDING', 'capturedAt': '2026-12-01T10:15:30Z'}),
         );
       case '/api/v1/shipments/s1/pod/proof-photos':
+        if (r.method == 'GET') {
+          return getFails ? (status: 500, body: errorBody('down')) : (status: 200, body: ok(existing));
+        }
         proofs.add(r);
         if (proofGate != null) await proofGate!.future;
         if (failures.isNotEmpty) return failures.removeAt(0);
@@ -299,6 +305,51 @@ void main() {
     for (final k in ['latitude', 'longitude', 'accuracyM']) {
       expect(fields.containsKey(k), isFalse, reason: k);
     }
+  });
+
+  testWidgets('reopen shows this attempt\'s photos and counts them', (tester) async {
+    final server = _Server()
+      ..existing.addAll([
+        {..._proofJson(3), 'currentAttempt': true},
+        {..._proofJson(2), 'currentAttempt': true},
+        {..._proofJson(1), 'currentAttempt': true},
+        {..._proofJson(0), 'currentAttempt': false},
+      ]);
+    server.stored = 3;
+    await _open(tester, server);
+    expect(find.byType(Image), findsNWidgets(3), reason: 'three current thumbnails, the old attempt hidden');
+    expect(_button(tester, 'Add photo').onPressed, isNotNull);
+    await _tap(tester, 'Add photo');
+    await _tap(tester, 'Add photo');
+    expect(_button(tester, 'Add photo').onPressed, isNull, reason: '3 + 2 = 5');
+  });
+
+  testWidgets('a failed GET on reopen blocks nothing', (tester) async {
+    final server = _Server()..getFails = true;
+    await _open(tester, server);
+    expect(find.text(_title), findsOneWidget);
+    expect(_button(tester, 'Add photo').onPressed, isNotNull);
+    await _tap(tester, 'Add photo');
+    expect(server.proofs, hasLength(1));
+  });
+
+  testWidgets('retry sends the identical capturedAt', (tester) async {
+    final server = _Server()..failures.add((status: 500, body: errorBody('Storage is down.')));
+    await _open(tester, server);
+    await _tap(tester, 'Add photo');
+    await _tap(tester, 'Retry');
+    String at(int i) => Map.fromEntries((server.proofs[i].data as FormData).fields)['capturedAt']!;
+    expect(at(1), at(0));
+    expect(at(0), '2026-12-01T10:15:30.000Z');
+  });
+
+  testWidgets('a refused photo is dropped, not kept for Retry', (tester) async {
+    final server = _Server()..failures.add((status: 400, body: errorBody('Up to 5 proof photos per delivery.')));
+    await _open(tester, server);
+    await _tap(tester, 'Add photo');
+    expect(find.text('Retry'), findsNothing);
+    expect(find.byIcon(Icons.error_outline), findsNothing);
+    expect(_button(tester, 'Add photo').onPressed, isNotNull, reason: 'it no longer counts');
   });
 
   testWidgets('server 400 message shown', (tester) async {
