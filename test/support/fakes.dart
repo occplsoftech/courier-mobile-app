@@ -195,17 +195,22 @@ class FakeDutyLocation implements DutyLocationSource {
   LocationPermission onRequest = LocationPermission.whileInUse;
   int permissionRequests = 0;
   int notificationRequests = 0;
+
+  /// What the Android 13+ notification prompt answers.
+  bool notificationsAllowed = true;
+  int _fixes = 0;
   int streamsOpened = 0;
   final _positions = StreamController<Position>.broadcast();
 
   /// True while the app listens, i.e. the foreground service would be running.
   bool get tracking => _positions.hasListener;
 
-  void emit(double lat, double lng, {double accuracy = 12}) => _positions.add(
+  /// Fix times start at 10:01:00Z and step one second per fix unless [at] is given.
+  void emit(double lat, double lng, {double accuracy = 12, DateTime? at}) => _positions.add(
     Position(
       latitude: lat,
       longitude: lng,
-      timestamp: DateTime.utc(2026, 12, 2, 10),
+      timestamp: at ?? DateTime.utc(2026, 12, 2, 10, 1).add(Duration(seconds: _fixes++)),
       accuracy: accuracy,
       altitude: 0,
       altitudeAccuracy: 0,
@@ -215,6 +220,9 @@ class FakeDutyLocation implements DutyLocationSource {
       speedAccuracy: 0,
     ),
   );
+
+  /// What geolocator's stream reports when location goes off or permission is revoked.
+  void fail(Object error) => _positions.addError(error);
 
   @override
   Future<bool> serviceEnabled() async => enabled;
@@ -231,7 +239,7 @@ class FakeDutyLocation implements DutyLocationSource {
   @override
   Future<bool> requestNotificationPermission() async {
     notificationRequests++;
-    return true;
+    return notificationsAllowed;
   }
 
   @override

@@ -7,6 +7,7 @@ import '../../core/format.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/state_views.dart';
 import '../auth/application/auth_controller.dart';
+import '../duty/application/duty_controller.dart';
 import '../masters/data/masters.dart';
 import 'branch_header.dart';
 import '../wallet/application/wallet_state.dart';
@@ -208,6 +209,31 @@ class AppDrawer extends ConsumerWidget {
                     title: 'Sign out',
                     icon: Icons.logout,
                     onTap: () async {
+                      // On duty: end it while the token is still valid, so the server stops expecting points.
+                      if (ref.read(dutyControllerProvider) is OnDuty) {
+                        final ok = await confirmAction(
+                          context,
+                          title: 'End duty and sign out?',
+                          message: 'Location sharing stops and you will need your password to sign in again.',
+                          confirmLabel: 'End duty and sign out',
+                        );
+                        if (!ok) return;
+                        final ended = await ref.read(dutyControllerProvider.notifier).end();
+                        if (!ended) {
+                          if (!context.mounted) return;
+                          final anyway = await confirmAction(
+                            context,
+                            title: 'Duty not closed on the server',
+                            message:
+                                'Location sharing has stopped on this phone, but the server could not be reached. '
+                                'Your duty will be closed when you next sign in.',
+                            confirmLabel: 'Sign out anyway',
+                          );
+                          if (!anyway) return;
+                        }
+                        await ref.read(authControllerProvider.notifier).logout();
+                        return;
+                      }
                       final ok = await confirmAction(
                         context,
                         title: 'Sign out?',

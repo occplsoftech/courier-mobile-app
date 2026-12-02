@@ -49,7 +49,11 @@ class GeolocatorDutyLocation implements DutyLocationSource {
   @override
   Future<bool> requestNotificationPermission() async {
     try {
-      return await _notifications.invokeMethod<bool>('request') ?? false;
+      // A prompt left open (or a lost reply) must not hang Start duty.
+      return await _notifications
+          .invokeMethod<bool>('request')
+          .then((v) => v ?? false)
+          .timeout(const Duration(minutes: 2), onTimeout: () => false);
     } on PlatformException {
       return false;
     } on MissingPluginException {

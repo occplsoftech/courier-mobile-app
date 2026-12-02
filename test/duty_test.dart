@@ -32,6 +32,9 @@ enum _Locations { ok, offline, timeout, notOnDuty, duplicate }
 class _Server {
   bool onDuty = false;
   _Locations locations = _Locations.ok;
+
+  /// POST /me/duty/end cannot reach the server.
+  bool endOffline = false;
   final requests = <RequestOptions>[];
 
   /// Every POST /me/locations body as sent, including ones that failed.
@@ -48,11 +51,13 @@ class _Server {
         onDuty = true;
         return (status: 200, body: ok(dutyJson(startedAt: _startedAt)));
       case '/api/v1/me/duty/end':
+        if (endOffline) throw DioException(requestOptions: r, type: DioExceptionType.connectionError);
         onDuty = false;
         return (status: 200, body: ok(null));
       case '/api/v1/me/locations':
         final points = ((r.data as Map)['points'] as List).cast<Map<String, dynamic>>();
         batches.add(points);
+        if (!onDuty) return (status: 409, body: errorBody('Not on duty', code: 'NOT_ON_DUTY'));
         switch (locations) {
           case _Locations.offline:
             throw DioException(requestOptions: r, type: DioExceptionType.connectionError);
@@ -128,6 +133,28 @@ void main() {
     OnDuty(:final queued) => queued,
     _ => -1,
   };
+
+  /// The app goes to the background and comes back.
+  Future<void> resume(WidgetTester t) async {
+    for (final s in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      t.binding.handleAppLifecycleStateChanged(s);
+    }
+    await t.pumpAndSettle();
+  }
+
+  Future<void> endDuty(WidgetTester t) async {
+    await t.tap(find.text('End duty'));
+    await t.pumpAndSettle();
+    await t.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('End duty')));
+    await t.pumpAndSettle();
+  }
 
   Future<void> startDuty(WidgetTester t) async {
     await t.tap(find.text('Start duty'));
@@ -210,7 +237,7 @@ void main() {
     expect(server.batches.single, hasLength(20));
     expect(queued(c), 0);
     final p = server.batches.single.first;
-    expect(p['at'], '2026-12-02T10:01:00.000Z', reason: 'UTC, millisecond precision');
+    expect(p['at'], '2026-12-02T10:01:00.000Z', reason: "the fix's own time, UTC, millisecond precision");
     expect(p['latitude'], 12.97);
     expect(p['longitude'], 77.59);
     expect(p['accuracyM'], 12);
@@ -391,6 +418,155 @@ void main() {
     await t.tap(find.text('DRS-001'));
     await t.pumpAndSettle();
     expect(server.paths, contains('GET /api/v1/shipment-movement/drs/detail'));
+  });
+
+  testWidgets('notificationsRefusedBlocksDuty', (t) async {
+    gps.notificationsAllowed = false;
+    final c = await pump(t);
+    await startDuty(t);
+
+    expect(gps.notificationRequests, 1);
+    expect(server.paths, isNot(contains('POST /api/v1/me/duty/start')));
+    expect(gps.tracking, isFalse);
+    expect(c.read(dutyControllerProvider), isA<DutyError>());
+    expect(find.textContaining('allow notifications'), findsOneWidget);
+    expect(find.textContaining('Settings'), findsOneWidget);
+  });
+
+  testWidgets('endOfflineStopsTrackingImmediately', (t) async {
+    server.onDuty = true;
+    final c = await pump(t);
+    await emit(t, 3);
+    server.locations = _Locations.offline;
+    server.endOffline = true;
+
+    await endDuty(t);
+    expect(gps.tracking, isFalse, reason: 'service stopped even though the server is unreachable');
+    expect(c.read(dutyControllerProvider), isA<OffDuty>().having((s) => s.pendingEnd, 'pendingEnd', isTrue));
+    expect(find.text(pendingEndMessage), findsWidgets);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('duty.pendingEnd.user-1'), isTrue, reason: 'survives a restart');
+    expect((jsonDecode(prefs.getString(_queueKey)!) as List), hasLength(3), reason: 'unsent points kept');
+
+    // Nothing collected while the end is pending; runs stay closed.
+    gps.emit(1, 2);
+    await t.pump(const Duration(seconds: 120));
+    await t.pumpAndSettle();
+    expect(jsonDecode(prefs.getString(_queueKey)!) as List, hasLength(3));
+    rootMessengerKey.currentState!.removeCurrentSnackBar();
+    await t.pumpAndSettle();
+    await t.tap(find.text('DRS-001'));
+    await t.pumpAndSettle();
+    expect(find.text(dutyRequiredMessage), findsOneWidget);
+  });
+
+  testWidgets('pendingEndRetriedOnResume', (t) async {
+    server.onDuty = true;
+    final c = await pump(t);
+    await emit(t, 3);
+    server.locations = _Locations.offline;
+    server.endOffline = true;
+    await endDuty(t);
+    final ends = server.paths.where((p) => p == 'POST /api/v1/me/duty/end').length;
+
+    server.locations = _Locations.ok;
+    server.endOffline = false;
+    server.requests.clear();
+    await resume(t);
+
+    final send = server.paths.indexOf('POST /api/v1/me/locations');
+    final end = server.paths.indexOf('POST /api/v1/me/duty/end');
+    expect(send, isNonNegative, reason: 'queued points sent first');
+    expect(end, greaterThan(send));
+    expect(ends, 1);
+    expect(c.read(dutyControllerProvider), isA<OffDuty>().having((s) => s.pendingEnd, 'pendingEnd', isFalse));
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('duty.pendingEnd.user-1'), isNull);
+    expect(prefs.getString(_queueKey), isNull);
+    expect(gps.tracking, isFalse);
+  });
+
+  testWidgets('pendingEndRetriedAtAppStart', (t) async {
+    server.onDuty = true;
+    final c = await pump(t, prefs: {'duty.pendingEnd.user-1': true});
+
+    expect(server.paths, contains('POST /api/v1/me/duty/end'));
+    expect(server.paths, isNot(contains('GET /api/v1/me/duty')), reason: 'does not resume the session being ended');
+    expect(gps.tracking, isFalse);
+    expect(c.read(dutyControllerProvider), isA<OffDuty>().having((s) => s.pendingEnd, 'pendingEnd', isFalse));
+  });
+
+  testWidgets('locationOffShowsWarningThenClears', (t) async {
+    server.onDuty = true;
+    await pump(t);
+
+    gps.fail(const LocationServiceDisabledException());
+    await t.pumpAndSettle();
+    expect(find.text(locationOffWarning), findsOneWidget);
+
+    gps.emit(12.97, 77.59);
+    await t.pumpAndSettle();
+    expect(find.text(locationOffWarning), findsNothing);
+
+    gps.fail(const PermissionDeniedException('revoked'));
+    await t.pumpAndSettle();
+    expect(find.text(permissionOffWarning), findsOneWidget);
+  });
+
+  testWidgets('restoreWithPermissionRevokedShowsWarning', (t) async {
+    server.onDuty = true;
+    gps.permission = LocationPermission.denied;
+    final c = await pump(t);
+
+    expect(c.read(dutyControllerProvider), isA<OnDuty>());
+    expect(find.text(permissionOffWarning), findsOneWidget);
+    expect(gps.tracking, isFalse);
+    expect(gps.permissionRequests, 0, reason: 'never prompts from the background');
+
+    // Allowed again in Settings, back to the app: stream resubscribed, warning gone.
+    gps.permission = LocationPermission.whileInUse;
+    await resume(t);
+    expect(gps.tracking, isTrue);
+    expect(find.text(permissionOffWarning), findsNothing);
+  });
+
+  testWidgets('signOutWhileOnDutyEndsDutyFirst', (t) async {
+    server.onDuty = true;
+    await pump(t);
+    await t.tap(find.byTooltip('Menu'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Sign out'));
+    await t.pumpAndSettle();
+    expect(find.text('End duty and sign out?'), findsOneWidget);
+    await t.tap(find.widgetWithText(FilledButton, 'End duty and sign out'));
+    await t.pumpAndSettle();
+
+    final end = server.paths.indexOf('POST /api/v1/me/duty/end');
+    final logout = server.paths.indexOf('POST /api/v1/auth/logout');
+    expect(end, isNonNegative);
+    expect(logout, greaterThan(end), reason: 'ended while the token is still valid');
+    expect(gps.tracking, isFalse);
+    expect(find.text('Sign in with your branch account'), findsOneWidget);
+  });
+
+  testWidgets('signOutWhenEndFailsOffersSignOutAnyway', (t) async {
+    server.onDuty = true;
+    await pump(t);
+    server.endOffline = true;
+    await t.tap(find.byTooltip('Menu'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Sign out'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(FilledButton, 'End duty and sign out'));
+    await t.pumpAndSettle();
+
+    expect(gps.tracking, isFalse);
+    expect(find.text('Duty not closed on the server'), findsOneWidget);
+    await t.tap(find.widgetWithText(FilledButton, 'Sign out anyway'));
+    await t.pumpAndSettle();
+    expect(find.text('Sign in with your branch account'), findsOneWidget);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('duty.pendingEnd.user-1'), isTrue, reason: 'retried at next sign-in');
   });
 
   testWidgets('branchManagerHomeUnchanged', (t) async {

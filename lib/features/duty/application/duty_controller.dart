@@ -13,11 +13,11 @@ import '../data/location_queue.dart';
 
 /// The last fix taken on duty, as shown on the duty card.
 class DutyFix {
-  const DutyFix({required this.lat, required this.lng, required this.accuracyM, required this.at});
+  const DutyFix({required this.lat, required this.lng, required this.at, this.accuracyM});
 
   final double lat;
   final double lng;
-  final int accuracyM;
+  final int? accuracyM;
   final DateTime at;
 }
 
@@ -26,7 +26,11 @@ sealed class DutyState {
 }
 
 class OffDuty extends DutyState {
-  const OffDuty();
+  const OffDuty({this.pendingEnd = false});
+
+  /// Duty was ended on this phone (nothing is tracked) but the server has not
+  /// confirmed yet; retried on resume, app start and Start duty.
+  final bool pendingEnd;
 }
 
 /// Checking permissions and opening the session, or (at app start) asking the
@@ -35,8 +39,10 @@ class Starting extends DutyState {
   const Starting();
 }
 
+const _keep = Object();
+
 class OnDuty extends DutyState {
-  const OnDuty(this.duty, {this.lastFix, this.queued = 0});
+  const OnDuty(this.duty, {this.lastFix, this.queued = 0, this.warning});
 
   final Duty duty;
   final DutyFix? lastFix;
@@ -44,8 +50,15 @@ class OnDuty extends DutyState {
   /// Points on the phone not yet accepted by the server.
   final int queued;
 
-  OnDuty copyWith({DutyFix? lastFix, int? queued}) =>
-      OnDuty(duty, lastFix: lastFix ?? this.lastFix, queued: queued ?? this.queued);
+  /// Why no location is coming in (location off, permission revoked), or null.
+  final String? warning;
+
+  OnDuty copyWith({DutyFix? lastFix, int? queued, Object? warning = _keep}) => OnDuty(
+    duty,
+    lastFix: lastFix ?? this.lastFix,
+    queued: queued ?? this.queued,
+    warning: identical(warning, _keep) ? this.warning : warning as String?,
+  );
 }
 
 /// Duty could not be started or its status could not be read; Start duty tries again.
@@ -58,6 +71,12 @@ class DutyError extends DutyState {
 /// Shown when a delivery person opens a run or POD while off duty.
 const dutyRequiredMessage = 'Start duty to open your runs.';
 
+const pendingEndMessage =
+    'Location sharing has stopped. Your duty will be closed on the server when you are back online.';
+
+const locationOffWarning = 'Location is off — turn it on';
+const permissionOffWarning = 'Location permission is off — allow it in Settings';
+
 /// Points per POST /me/locations (server maximum).
 const dutyBatchSize = 100;
 
@@ -69,44 +88,78 @@ const dutyFlushEvery = Duration(seconds: 60);
 
 final dutyControllerProvider = NotifierProvider<DutyController, DutyState>(DutyController.new);
 
+bool _granted(LocationPermission p) => p == LocationPermission.whileInUse || p == LocationPermission.always;
+
 /// Duty for the signed-in delivery person: the session, the location stream
 /// (Android foreground service) and the offline queue. Location is collected
 /// and sent only while [OnDuty]; other roles stay [OffDuty] and nothing runs.
 class DutyController extends Notifier<DutyState> {
   StreamSubscription<Position>? _positions;
   Timer? _timer;
-  AppLifecycleListener? _lifecycle;
+  SharedPreferences? _prefs;
   LocationQueue? _queue;
   Future<void>? _flushing;
-  bool _ending = false;
+  Future<bool>? _ending;
+  bool _pendingEnd = false;
   String? _userId;
 
   DutyRepository get _repo => ref.read(dutyRepositoryProvider);
+
+  String get _pendingEndKey => 'duty.pendingEnd.$_userId';
 
   @override
   DutyState build() {
     // Only the user matters: a token refresh must not restart tracking.
     _userId = ref.watch(sessionProvider.select((s) => s != null && s.isDeliveryPerson ? s.userId : null));
-    ref.onDispose(_stopTracking);
+    // Per-user state starts fresh on every build (sign-out / sign-in as someone else).
+    _queue = null;
+    _pendingEnd = false;
+    // Each build owns its own listener (the notifier may be reused across rebuilds).
+    final lifecycle = _userId == null ? null : AppLifecycleListener(onResume: _onResume);
+    ref.onDispose(() {
+      _stopTracking();
+      lifecycle?.dispose();
+    });
     if (_userId == null) return const OffDuty();
     unawaited(Future.microtask(_restore));
     return const Starting();
   }
 
-  /// App start: resume tracking when the server says a session is open.
+  /// App start: finish an end the server never confirmed, otherwise resume
+  /// tracking when the server says a session is open.
   Future<void> _restore() async {
     try {
+      await _openQueue();
+      if (!ref.mounted) return;
+      if (_pendingEnd) {
+        state = const OffDuty(pendingEnd: true);
+        await _retryPendingEnd();
+        return;
+      }
       final duty = await _repo.current();
       if (!ref.mounted) return;
       if (duty == null) {
         // Points from a session that has ended would only be refused.
-        await (await _openQueue()).clear();
+        await _queue!.clear();
         if (ref.mounted) state = const OffDuty();
         return;
       }
       await _beginTracking(duty);
     } on ApiException catch (e) {
       if (ref.mounted) state = DutyError('Could not check your duty status. ${e.message}');
+    } catch (_) {
+      if (ref.mounted) state = const DutyError('Could not check your duty status. Please try again.');
+    }
+  }
+
+  void _onResume() {
+    if (!ref.mounted) return;
+    final s = state;
+    if (s is OffDuty && _pendingEnd) {
+      unawaited(_retryPendingEnd());
+    } else if (s is OnDuty) {
+      unawaited(_recheck());
+      unawaited(flush());
     }
   }
 
@@ -117,6 +170,11 @@ class DutyController extends Notifier<DutyState> {
     state = const Starting();
     final gps = ref.read(dutyLocationSourceProvider);
     try {
+      await _openQueue();
+      if (_pendingEnd && !await _completePendingEnd()) {
+        return _fail('Your last duty has not ended on the server yet. Check your connection and try again.');
+      }
+      if (!ref.mounted) return;
       if (!await gps.serviceEnabled()) {
         return _fail('Location is off. Turn on location to start duty.');
       }
@@ -127,11 +185,16 @@ class DutyController extends Notifier<DutyState> {
           'Duty not started: location permission is blocked. Allow location for Courier Pro in Settings, then try again.',
         );
       }
-      if (permission != LocationPermission.whileInUse && permission != LocationPermission.always) {
+      if (!_granted(permission)) {
         return _fail('Duty not started: location permission is needed to share your location with your branch.');
       }
-      // Without it Android 13+ hides the on-duty notification; sharing still works.
-      await gps.requestNotificationPermission();
+      // Android 13+: without it the on-duty notification is hidden, which the disclosure promises.
+      if (!await gps.requestNotificationPermission()) {
+        return _fail(
+          'Duty not started: allow notifications so you can see when your location is being shared. '
+          'If you were not asked, turn on notifications for Courier Pro in Settings, then try again.',
+        );
+      }
       if (!ref.mounted) return;
       final duty = await _repo.start();
       if (!ref.mounted) return;
@@ -143,23 +206,40 @@ class DutyController extends Notifier<DutyState> {
     }
   }
 
-  /// Sends what is queued, closes the session on the server, then stops the
-  /// service and clears the queue. Throws [ApiException] when the session could
-  /// not be closed; tracking then carries on.
-  Future<void> end() async {
-    if (state is! OnDuty) return;
-    _ending = true;
+  /// Stops tracking at once, then sends what is queued and closes the session
+  /// on the server. Returns false when the server could not be told: the phone
+  /// is off duty anyway and the end is retried on resume, app start or Start duty.
+  Future<bool> end() async {
+    if (state is! OnDuty) return !_pendingEnd;
+    _stopTracking();
+    await _setPendingEnd(true);
+    if (!ref.mounted) return false;
+    state = const OffDuty(pendingEnd: true);
+    final ok = await _completePendingEnd();
+    if (ref.mounted) state = OffDuty(pendingEnd: !ok);
+    return ok;
+  }
+
+  Future<void> _retryPendingEnd() async {
+    final ok = await _completePendingEnd();
+    if (ref.mounted && state is OffDuty) state = OffDuty(pendingEnd: !ok);
+  }
+
+  /// Flushes the queue then POSTs end; one run at a time.
+  Future<bool> _completePendingEnd() => _ending ??= _doCompletePendingEnd().whenComplete(() => _ending = null);
+
+  Future<bool> _doCompletePendingEnd() async {
+    await flush();
+    if (!ref.mounted) return false;
+    if (!_pendingEnd) return true; // the server answered NOT_ON_DUTY: already ended
     try {
-      await flush();
-      if (!ref.mounted || state is! OnDuty) return; // the server had already ended it
       await _repo.end();
-      if (!ref.mounted) return;
-      _stopTracking();
-      await _queue?.clear();
-      if (ref.mounted) state = const OffDuty();
-    } finally {
-      _ending = false;
+    } on ApiException {
+      return false;
     }
+    await _queue?.clear();
+    await _setPendingEnd(false);
+    return true;
   }
 
   /// Sends queued points in batches of [dutyBatchSize]. A failed send keeps
@@ -169,16 +249,17 @@ class DutyController extends Notifier<DutyState> {
   Future<void> _flush() async {
     final queue = _queue;
     if (queue == null) return;
-    while (queue.length > 0 && ref.mounted && state is OnDuty) {
+    while (queue.length > 0 && ref.mounted) {
       final batch = queue.takeBatch(dutyBatchSize);
       try {
         await _repo.sendLocations(batch);
         await queue.remove(batch.length);
       } on ApiException catch (e) {
         if (e.errorCode == 'NOT_ON_DUTY') {
-          // The session was closed elsewhere (auto-close, another device): stop at once.
+          // The session was closed (End, auto-close, another device): stop at once.
           _stopTracking();
           await queue.clear();
+          await _setPendingEnd(false);
           if (ref.mounted) state = const OffDuty();
           return;
         }
@@ -197,13 +278,22 @@ class DutyController extends Notifier<DutyState> {
 
   Future<LocationQueue> _openQueue() async {
     if (_queue case final q?) return q;
-    SharedPreferences? prefs;
     try {
-      prefs = await ref.read(sharedPreferencesProvider.future);
+      _prefs ??= await ref.read(sharedPreferencesProvider.future);
     } catch (_) {
       // No device storage: the queue still works from memory.
     }
-    return _queue ??= await LocationQueue.open(prefs, _userId!);
+    _pendingEnd = _prefs?.getBool(_pendingEndKey) ?? _pendingEnd;
+    return _queue ??= await LocationQueue.open(_prefs, _userId!);
+  }
+
+  Future<void> _setPendingEnd(bool value) async {
+    _pendingEnd = value;
+    try {
+      value ? await _prefs?.setBool(_pendingEndKey, true) : await _prefs?.remove(_pendingEndKey);
+    } catch (_) {
+      // Kept in memory for this run.
+    }
   }
 
   Future<void> _beginTracking(Duty duty) async {
@@ -211,28 +301,68 @@ class DutyController extends Notifier<DutyState> {
     if (!ref.mounted) return;
     _stopTracking();
     state = OnDuty(duty, queued: queue.length);
-    _positions = ref.read(dutyLocationSourceProvider).positions().listen(_onPosition, onError: (_) {});
     _timer = Timer.periodic(dutyFlushEvery, (_) => unawaited(flush()));
-    _lifecycle = AppLifecycleListener(onResume: () => unawaited(flush()));
+    await _recheck();
     unawaited(flush());
   }
 
+  /// Re-checks location and permission (on start, restore and resume): when
+  /// fine, (re)subscribes to the stream; otherwise shows why nothing comes in.
+  Future<void> _recheck() async {
+    if (state is! OnDuty) return;
+    final gps = ref.read(dutyLocationSourceProvider);
+    String? warning;
+    try {
+      if (!await gps.serviceEnabled()) {
+        warning = locationOffWarning;
+      } else if (!_granted(await gps.checkPermission())) {
+        warning = permissionOffWarning;
+      }
+    } catch (_) {
+      warning = locationOffWarning;
+    }
+    if (!ref.mounted) return;
+    final s = state;
+    if (s is! OnDuty) return;
+    unawaited(_positions?.cancel());
+    _positions = null;
+    if (warning == null) {
+      _positions = gps.positions().listen(_onPosition, onError: _onStreamError);
+    }
+    state = s.copyWith(warning: warning);
+  }
+
+  void _onStreamError(Object e) {
+    if (!ref.mounted) return;
+    final s = state;
+    if (s is! OnDuty) return;
+    final warning = switch (e) {
+      LocationServiceDisabledException() => locationOffWarning,
+      PermissionDeniedException() => permissionOffWarning,
+      _ => null,
+    };
+    if (warning != null) state = s.copyWith(warning: warning);
+  }
+
   void _onPosition(Position p) {
+    if (!ref.mounted) return;
     final s = state;
     final queue = _queue;
-    if (_ending || s is! OnDuty || queue == null) return;
-    final now = ref.read(dutyClockProvider)();
+    if (s is! OnDuty || queue == null) return;
+    // The fix's own time; the clock only when the platform gave none.
+    final at = p.timestamp.millisecondsSinceEpoch > 0 ? p.timestamp : ref.read(dutyClockProvider)();
     final point = QueuedPoint.at(
-      now,
+      at,
       latitude: p.latitude,
       longitude: p.longitude,
-      accuracyM: p.accuracy.isFinite ? p.accuracy.round() : null,
+      accuracyM: p.accuracy.isFinite && p.accuracy > 0 ? p.accuracy.round() : null,
       speed: p.speed.isFinite && p.speed >= 0 ? p.speed : null,
     );
     unawaited(queue.add(point));
     state = s.copyWith(
-      lastFix: DutyFix(lat: p.latitude, lng: p.longitude, accuracyM: point.accuracyM ?? 0, at: now),
+      lastFix: DutyFix(lat: p.latitude, lng: p.longitude, accuracyM: point.accuracyM, at: at),
       queued: queue.length,
+      warning: null,
     );
     if (queue.length >= dutyFlushAt) unawaited(flush());
   }
@@ -254,7 +384,5 @@ class DutyController extends Notifier<DutyState> {
     _positions = null;
     _timer?.cancel();
     _timer = null;
-    _lifecycle?.dispose();
-    _lifecycle = null;
   }
 }

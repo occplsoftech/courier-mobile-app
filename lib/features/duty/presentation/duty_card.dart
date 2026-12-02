@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
-import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
 import '../application/duty_controller.dart';
 import 'duty_disclosure_page.dart';
@@ -35,26 +34,28 @@ class DutyCard extends ConsumerWidget {
         ),
       );
       if (sure != true) return;
-      try {
-        await ref.read(dutyControllerProvider.notifier).end();
-      } on ApiException catch (e) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Duty not ended. ${e.message}')));
-        }
+      final ended = await ref.read(dutyControllerProvider.notifier).end();
+      if (!ended && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(pendingEndMessage)));
       }
     }
 
-    final (color, icon, title, lines, button) = switch (duty) {
-      OnDuty(:final duty, :final lastFix, :final queued) => (
+    final (color, icon, title, lines, warning, button) = switch (duty) {
+      OnDuty(:final duty, :final lastFix, :final queued, :final warning) => (
         AppColors.success,
         Icons.my_location,
         'On duty since ${_hm(duty.startedAt)}',
         [
           lastFix == null
               ? 'Waiting for location…'
-              : '${lastFix.lat.toStringAsFixed(6)}, ${lastFix.lng.toStringAsFixed(6)} ±${lastFix.accuracyM} m · ${_hm(lastFix.at)}',
+              : [
+                  '${lastFix.lat.toStringAsFixed(6)}, ${lastFix.lng.toStringAsFixed(6)}',
+                  if (lastFix.accuracyM case final a?) ' ±$a m',
+                  ' · ${_hm(lastFix.at)}',
+                ].join(),
           if (queued > 0) '$queued queued',
         ],
+        warning,
         OutlinedButton.icon(
           onPressed: end,
           icon: const Icon(Icons.stop_circle_outlined),
@@ -66,6 +67,7 @@ class DutyCard extends ConsumerWidget {
         Icons.location_searching,
         'Starting duty…',
         const <String>[],
+        null,
         const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2.5)),
       ),
       DutyError(:final message) => (
@@ -73,13 +75,19 @@ class DutyCard extends ConsumerWidget {
         Icons.location_disabled,
         'Off duty',
         [message],
+        null,
         FilledButton.icon(onPressed: start, icon: const Icon(Icons.play_arrow), label: const Text('Start duty')),
       ),
-      OffDuty() => (
+      OffDuty(:final pendingEnd) => (
         AppColors.neutral,
         Icons.location_off_outlined,
         'Off duty',
-        const ['Start duty to open your runs. Your location is shared with your branch only while on duty.'],
+        [
+          pendingEnd
+              ? pendingEndMessage
+              : 'Start duty to open your runs. Your location is shared with your branch only while on duty.',
+        ],
+        null,
         FilledButton.icon(onPressed: start, icon: const Icon(Icons.play_arrow), label: const Text('Start duty')),
       ),
     };
@@ -106,6 +114,14 @@ class DutyCard extends ConsumerWidget {
                 child: Text(
                   line,
                   style: TextStyle(color: duty is DutyError ? AppColors.danger : AppColors.textSecondary, fontSize: 13),
+                ),
+              ),
+            if (warning != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  warning,
+                  style: const TextStyle(color: AppColors.danger, fontSize: 13, fontWeight: FontWeight.w600),
                 ),
               ),
             const SizedBox(height: 12),
