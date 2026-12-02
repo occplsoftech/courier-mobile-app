@@ -30,9 +30,20 @@ abstract class DutyLocationSource {
   /// True when allowed (or not needed on older Android).
   Future<bool> requestNotificationPermission();
 
+  /// Whether notifications are allowed right now, without asking (true before Android 13
+  /// unless the user blocked them). The on-duty notification is hidden when this is false.
+  Future<bool> notificationsEnabled();
+
   /// Starts the foreground service; cancelling the subscription stops it.
   Stream<Position> positions();
+
+  /// One fresh fix for the on-duty heartbeat (a rider standing still sends no stream
+  /// updates). Throws when no fix comes within [dutyHeartbeatFixLimit].
+  Future<Position> currentPosition();
 }
+
+/// How long the heartbeat waits for a fresh fix.
+const dutyHeartbeatFixLimit = Duration(seconds: 20);
 
 class GeolocatorDutyLocation implements DutyLocationSource {
   static const _notifications = MethodChannel('branch_ops/notifications');
@@ -62,7 +73,23 @@ class GeolocatorDutyLocation implements DutyLocationSource {
   }
 
   @override
+  Future<bool> notificationsEnabled() async {
+    try {
+      return await _notifications.invokeMethod<bool>('enabled') ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  @override
   Stream<Position> positions() => Geolocator.getPositionStream(locationSettings: dutyLocationSettings);
+
+  @override
+  Future<Position> currentPosition() => Geolocator.getCurrentPosition(
+    locationSettings: AndroidSettings(accuracy: LocationAccuracy.high, timeLimit: dutyHeartbeatFixLimit),
+  );
 }
 
 final dutyLocationSourceProvider = Provider<DutyLocationSource>((ref) => GeolocatorDutyLocation());

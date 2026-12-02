@@ -76,6 +76,7 @@ const pendingEndMessage =
 
 const locationOffWarning = 'Location is off — turn it on';
 const permissionOffWarning = 'Location permission is off — allow it in Settings';
+const notificationsOffWarning = 'Notifications are off — allow them in Settings';
 
 /// Points per POST /me/locations (server maximum).
 const dutyBatchSize = 100;
@@ -85,6 +86,13 @@ const dutyFlushAt = 20;
 
 /// Regular send interval while on duty.
 const dutyFlushEvery = Duration(seconds: 60);
+
+/// With no point queued for this long, one fresh fix is queued (and sent), so a rider
+/// standing still is not shown as last-seen after 5 min and a server auto-close is noticed.
+const dutyHeartbeatAfter = Duration(minutes: 4);
+
+/// Next heartbeat try after a fresh fix could not be had.
+const dutyHeartbeatRetry = Duration(seconds: 60);
 
 final dutyControllerProvider = NotifierProvider<DutyController, DutyState>(DutyController.new);
 
@@ -96,6 +104,7 @@ bool _granted(LocationPermission p) => p == LocationPermission.whileInUse || p =
 class DutyController extends Notifier<DutyState> {
   StreamSubscription<Position>? _positions;
   Timer? _timer;
+  Timer? _heartbeat;
   SharedPreferences? _prefs;
   LocationQueue? _queue;
   Future<void>? _flushing;
@@ -226,7 +235,16 @@ class DutyController extends Notifier<DutyState> {
   }
 
   /// Flushes the queue then POSTs end; one run at a time.
-  Future<bool> _completePendingEnd() => _ending ??= _doCompletePendingEnd().whenComplete(() => _ending = null);
+  Future<bool> _completePendingEnd() => _ending ??= _safeCompletePendingEnd().whenComplete(() => _ending = null);
+
+  /// Anything unexpected keeps the end pending (retried later) rather than escaping [end].
+  Future<bool> _safeCompletePendingEnd() async {
+    try {
+      return await _doCompletePendingEnd();
+    } catch (_) {
+      return false;
+    }
+  }
 
   Future<bool> _doCompletePendingEnd() async {
     await flush();
@@ -234,12 +252,19 @@ class DutyController extends Notifier<DutyState> {
     if (!_pendingEnd) return true; // the server answered NOT_ON_DUTY: already ended
     try {
       await _repo.end();
-    } on ApiException {
-      return false;
+    } on ApiException catch (e) {
+      // Offline, timeout, 5xx, 401/408/429: try again later. Any other 4xx (409 NOT_ON_DUTY:
+      // already closed, e.g. auto-closed) will never succeed, so it must not lock the user out.
+      if (_retryable(e)) return false;
     }
     await _queue?.clear();
     await _setPendingEnd(false);
     return true;
+  }
+
+  static bool _retryable(ApiException e) {
+    final s = e.statusCode;
+    return s == null || s == 401 || s == 408 || s == 429 || s < 400 || s >= 500;
   }
 
   /// Sends queued points in batches of [dutyBatchSize]. A failed send keeps
@@ -263,13 +288,17 @@ class DutyController extends Notifier<DutyState> {
           if (ref.mounted) state = const OffDuty();
           return;
         }
-        if (e.errorCode == 'DUPLICATE_RESOURCE' || e.statusCode == 400) {
-          // 409 duplicate: a concurrent retry already stored these points.
-          // 400: the server will never take this batch; keeping it would block the queue.
+        if (e.statusCode == 400) {
+          // The server will never take this batch; keeping it would block the queue.
           await queue.remove(batch.length);
         } else {
-          break; // offline, timeout or server error: keep and retry later
+          // Offline, timeout, server error, or 409 DUPLICATE_RESOURCE (a concurrent request won
+          // the race and this one was rolled back whole, even its newer points): keep and resend
+          // on the next flush; the server skips points it already has.
+          break;
         }
+      } catch (_) {
+        break; // unexpected: keep the points for the next try
       }
       _showQueued();
     }
@@ -306,8 +335,9 @@ class DutyController extends Notifier<DutyState> {
     unawaited(flush());
   }
 
-  /// Re-checks location and permission (on start, restore and resume): when
-  /// fine, (re)subscribes to the stream; otherwise shows why nothing comes in.
+  /// Re-checks location, permission and notifications (on start, restore and
+  /// resume): when fine, (re)subscribes to the stream; otherwise shows why nothing
+  /// comes in. Never prompts: no tracking while the on-duty notification would be hidden.
   Future<void> _recheck() async {
     if (state is! OnDuty) return;
     final gps = ref.read(dutyLocationSourceProvider);
@@ -317,6 +347,8 @@ class DutyController extends Notifier<DutyState> {
         warning = locationOffWarning;
       } else if (!_granted(await gps.checkPermission())) {
         warning = permissionOffWarning;
+      } else if (!await gps.notificationsEnabled()) {
+        warning = notificationsOffWarning;
       }
     } catch (_) {
       warning = locationOffWarning;
@@ -326,10 +358,35 @@ class DutyController extends Notifier<DutyState> {
     if (s is! OnDuty) return;
     unawaited(_positions?.cancel());
     _positions = null;
+    _heartbeat?.cancel();
+    _heartbeat = null;
     if (warning == null) {
       _positions = gps.positions().listen(_onPosition, onError: _onStreamError);
+      _scheduleHeartbeat(dutyHeartbeatAfter);
     }
     state = s.copyWith(warning: warning);
+  }
+
+  void _scheduleHeartbeat(Duration after) {
+    _heartbeat?.cancel();
+    _heartbeat = Timer(after, () => unawaited(_beat()));
+  }
+
+  /// No point queued for [dutyHeartbeatAfter]: queue one fresh fix and send it. No fix,
+  /// no point: a phone that cannot locate itself must go grey, not look standing still.
+  Future<void> _beat() async {
+    _heartbeat = null;
+    if (!ref.mounted || state is! OnDuty || _positions == null) return;
+    try {
+      final p = await ref.read(dutyLocationSourceProvider).currentPosition();
+      if (!ref.mounted || state is! OnDuty || _positions == null) return;
+      _onPosition(p); // reschedules the heartbeat
+      unawaited(flush());
+    } catch (e) {
+      if (!ref.mounted || state is! OnDuty || _positions == null) return;
+      _onStreamError(e);
+      _scheduleHeartbeat(dutyHeartbeatRetry);
+    }
   }
 
   void _onStreamError(Object e) {
@@ -359,6 +416,7 @@ class DutyController extends Notifier<DutyState> {
       speed: p.speed.isFinite && p.speed >= 0 ? p.speed : null,
     );
     unawaited(queue.add(point));
+    _scheduleHeartbeat(dutyHeartbeatAfter);
     state = s.copyWith(
       lastFix: DutyFix(lat: p.latitude, lng: p.longitude, accuracyM: point.accuracyM, at: at),
       queued: queue.length,
@@ -384,5 +442,7 @@ class DutyController extends Notifier<DutyState> {
     _positions = null;
     _timer?.cancel();
     _timer = null;
+    _heartbeat?.cancel();
+    _heartbeat = null;
   }
 }

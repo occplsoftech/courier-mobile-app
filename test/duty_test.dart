@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:branch_ops/core/network/api_client.dart';
 import 'package:branch_ops/features/duty/application/duty_controller.dart';
 import 'package:branch_ops/features/duty/data/duty_location.dart';
 import 'package:branch_ops/features/duty/data/duty_repository.dart';
@@ -9,6 +10,7 @@ import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart';
@@ -35,6 +37,10 @@ class _Server {
 
   /// POST /me/duty/end cannot reach the server.
   bool endOffline = false;
+
+  /// POST /me/duty/end answers with this error status (and code) instead.
+  int? endStatus;
+  String endCode = 'ERROR';
   final requests = <RequestOptions>[];
 
   /// Every POST /me/locations body as sent, including ones that failed.
@@ -52,6 +58,7 @@ class _Server {
         return (status: 200, body: ok(dutyJson(startedAt: _startedAt)));
       case '/api/v1/me/duty/end':
         if (endOffline) throw DioException(requestOptions: r, type: DioExceptionType.connectionError);
+        if (endStatus case final s?) return (status: s, body: errorBody('No', code: endCode));
         onDuty = false;
         return (status: 200, body: ok(null));
       case '/api/v1/me/locations':
@@ -67,6 +74,7 @@ class _Server {
           case _Locations.notOnDuty:
             return (status: 409, body: errorBody('Not on duty', code: 'NOT_ON_DUTY'));
           case _Locations.duplicate:
+            locations = _Locations.ok; // the race is over: the retry is accepted
             return (status: 409, body: errorBody('Duplicate', code: 'DUPLICATE_RESOURCE'));
           case _Locations.ok:
             return (status: 200, body: ok({'accepted': points.length, 'dropped': 0}));
@@ -112,13 +120,18 @@ void main() {
     WidgetTester t, {
     List<String> roles = const ['DELIVERY_PERSON'],
     Map<String, Object> prefs = const {},
+    List<Override> overrides = const [],
   }) => pumpSignedInApp(
     t,
     server.handle,
     roles: roles,
     permissions: _perms,
     prefs: prefs,
-    overrides: [dutyLocationSourceProvider.overrideWithValue(gps), dutyClockProvider.overrideWithValue(clock)],
+    overrides: [
+      dutyLocationSourceProvider.overrideWithValue(gps),
+      dutyClockProvider.overrideWithValue(clock),
+      ...overrides,
+    ],
   );
 
   Future<void> emit(WidgetTester t, int n) async {
@@ -327,7 +340,7 @@ void main() {
     expect(prefs.getString(_queueKey), isNull);
   });
 
-  testWidgets('duplicate409KeepsDutyAndDropsBatch', (t) async {
+  testWidgets('duplicate409KeepsDutyAndRetriesBatch', (t) async {
     server.onDuty = true;
     final c = await pump(t);
     server.locations = _Locations.duplicate;
@@ -335,13 +348,18 @@ void main() {
     await emit(t, 20);
     expect(server.batches, hasLength(1));
     expect(c.read(dutyControllerProvider), isA<OnDuty>());
-    expect(queued(c), 0, reason: 'already stored by the request that won the race');
+    expect(queued(c), 20, reason: 'the losing request was rolled back whole: its points are kept');
     expect(gps.tracking, isTrue);
 
-    server.locations = _Locations.ok;
     await t.pump(const Duration(seconds: 60));
     await t.pumpAndSettle();
-    expect(server.batches, hasLength(1), reason: 'not resent');
+    expect(server.batches, hasLength(2), reason: 'resent on the next flush');
+    expect(
+      [for (final p in server.batches[1]) p['at']],
+      [for (final p in server.batches[0]) p['at']],
+      reason: 'identical timestamps, so the server skips the ones it has',
+    );
+    expect(queued(c), 0);
   });
 
   testWidgets('endDutyFlushesThenEnds', (t) async {
@@ -496,6 +514,136 @@ void main() {
     expect(c.read(dutyControllerProvider), isA<OffDuty>().having((s) => s.pendingEnd, 'pendingEnd', isFalse));
   });
 
+  testWidgets('pendingEndNotOnDuty409CountsAsEnded', (t) async {
+    server.onDuty = true; // left-over points accepted, then the end is refused
+    server.endStatus = 409;
+    server.endCode = 'NOT_ON_DUTY';
+    final left = QueuedPoint.at(DateTime.utc(2026, 12, 2, 10), latitude: 1, longitude: 2);
+    final c = await pump(
+      t,
+      prefs: {
+        'duty.pendingEnd.user-1': true,
+        _queueKey: jsonEncode([left.toJson()]),
+      },
+    );
+
+    expect(server.paths, contains('POST /api/v1/me/duty/end'));
+    expect(c.read(dutyControllerProvider), isA<OffDuty>().having((s) => s.pendingEnd, 'pendingEnd', isFalse));
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('duty.pendingEnd.user-1'), isNull, reason: 'no lock-out: Start duty works again');
+    expect(prefs.getString(_queueKey), isNull);
+    expect(find.text('Start duty'), findsOneWidget);
+  });
+
+  testWidgets('pendingEndKeptOnRetryableErrors', (t) async {
+    for (final status in [401, 408, 429, 500, 503]) {
+      server = _Server()..endStatus = status;
+      final c = await pump(t, prefs: {'duty.pendingEnd.user-1': true});
+      expect(
+        c.read(dutyControllerProvider),
+        isA<OffDuty>().having((s) => s.pendingEnd, 'pendingEnd', isTrue),
+        reason: '$status is retried later',
+      );
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool('duty.pendingEnd.user-1'), isTrue);
+    }
+  });
+
+  testWidgets('endWithUnexpectedErrorStaysPending', (t) async {
+    server.onDuty = true;
+    final c = await pump(
+      t,
+      overrides: [dutyRepositoryProvider.overrideWith((ref) => _BrokenEnd(ref.watch(apiClientProvider)))],
+    );
+    final ok = await c.read(dutyControllerProvider.notifier).end();
+    await t.pumpAndSettle();
+
+    expect(ok, isFalse, reason: 'a non-API error does not escape end()');
+    expect(gps.tracking, isFalse);
+    expect(c.read(dutyControllerProvider), isA<OffDuty>().having((s) => s.pendingEnd, 'pendingEnd', isTrue));
+  });
+
+  testWidgets('restoreWithNotificationsOffDoesNotTrack', (t) async {
+    server.onDuty = true;
+    gps.notificationsOn = false;
+    final c = await pump(t);
+
+    expect(c.read(dutyControllerProvider), isA<OnDuty>());
+    expect(find.text(notificationsOffWarning), findsOneWidget);
+    expect(gps.tracking, isFalse, reason: 'no tracking while the on-duty notification would be hidden');
+    expect(gps.streamsOpened, 0);
+    expect(gps.notificationRequests, 0, reason: 'never prompts from the background');
+
+    // Allowed again in Settings, back to the app: tracking resumes.
+    gps.notificationsOn = true;
+    await resume(t);
+    expect(gps.tracking, isTrue);
+    expect(find.text(notificationsOffWarning), findsNothing);
+
+    // Turned off again while on duty: stopped on the next resume.
+    gps.notificationsOn = false;
+    await resume(t);
+    expect(gps.tracking, isFalse);
+    expect(find.text(notificationsOffWarning), findsOneWidget);
+  });
+
+  testWidgets('heartbeatQueuesFreshFixWhenStandingStill', (t) async {
+    server.onDuty = true;
+    gps.current = FakeDutyLocation.fix(12.5, 77.5, DateTime.utc(2026, 12, 2, 10, 5));
+    final c = await pump(t);
+    int sent() => server.batches.fold(0, (n, b) => n + b.length);
+
+    await t.pump(const Duration(minutes: 3, seconds: 59));
+    await t.pumpAndSettle();
+    expect(gps.currentRequests, 0);
+    expect(sent(), 0);
+
+    await t.pump(const Duration(seconds: 1));
+    await t.pumpAndSettle();
+    expect(gps.currentRequests, 1, reason: 'no point for 4 min');
+    expect(sent(), 1, reason: 'queued and sent at once');
+    expect(server.batches.last.single['at'], '2026-12-02T10:05:00.000Z', reason: "the fresh fix's own time");
+    expect(server.batches.last.single['latitude'], 12.5);
+    expect(queued(c), 0);
+
+    // Movement resets the timer.
+    await t.pump(const Duration(minutes: 3));
+    await emit(t, 1);
+    await t.pump(const Duration(minutes: 3, seconds: 59));
+    await t.pumpAndSettle();
+    expect(gps.currentRequests, 1, reason: 'a point was queued 3:59 ago');
+    await t.pump(const Duration(seconds: 1));
+    await t.pumpAndSettle();
+    expect(gps.currentRequests, 2);
+  });
+
+  testWidgets('heartbeatWithoutFixQueuesNothing', (t) async {
+    server.onDuty = true;
+    final c = await pump(t);
+
+    await t.pump(const Duration(minutes: 4));
+    await t.pumpAndSettle();
+    expect(gps.currentRequests, 1);
+    expect(queued(c), 0, reason: 'no fix: nothing pretends the rider is standing still');
+    expect(server.batches, isEmpty);
+
+    await t.pump(const Duration(seconds: 60));
+    await t.pumpAndSettle();
+    expect(gps.currentRequests, 2, reason: 'tried again a minute later');
+  });
+
+  testWidgets('heartbeatNoticesServerAutoClose', (t) async {
+    server.onDuty = true;
+    gps.current = FakeDutyLocation.fix(12.5, 77.5, DateTime.utc(2026, 12, 2, 10, 5));
+    final c = await pump(t);
+    server.onDuty = false; // auto-closed on the server
+
+    await t.pump(const Duration(minutes: 4));
+    await t.pumpAndSettle();
+    expect(c.read(dutyControllerProvider), isA<OffDuty>());
+    expect(gps.tracking, isFalse);
+  });
+
   testWidgets('locationOffShowsWarningThenClears', (t) async {
     server.onDuty = true;
     await pump(t);
@@ -576,4 +724,12 @@ void main() {
     expect(server.paths, isNot(contains('GET /api/v1/me/duty')));
     expect(gps.streamsOpened, 0);
   });
+}
+
+/// A repository whose end fails with something other than an [ApiException].
+class _BrokenEnd extends DutyRepository {
+  _BrokenEnd(super.api);
+
+  @override
+  Future<Duty?> end() async => throw StateError('broken');
 }

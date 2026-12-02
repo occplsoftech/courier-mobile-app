@@ -198,6 +198,13 @@ class FakeDutyLocation implements DutyLocationSource {
 
   /// What the Android 13+ notification prompt answers.
   bool notificationsAllowed = true;
+
+  /// What the non-prompting "are notifications enabled" check answers.
+  bool notificationsOn = true;
+
+  /// What a one-off fix (the heartbeat) returns; null: no fix in time.
+  Position? current;
+  int currentRequests = 0;
   int _fixes = 0;
   int streamsOpened = 0;
   final _positions = StreamController<Position>.broadcast();
@@ -243,10 +250,33 @@ class FakeDutyLocation implements DutyLocationSource {
   }
 
   @override
+  Future<bool> notificationsEnabled() async => notificationsOn;
+
+  @override
   Stream<Position> positions() {
     streamsOpened++;
     return _positions.stream;
   }
+
+  @override
+  Future<Position> currentPosition() async {
+    currentRequests++;
+    return current ?? (throw TimeoutException('no fix'));
+  }
+
+  /// A fix as geolocator reports it.
+  static Position fix(double lat, double lng, DateTime at) => Position(
+    latitude: lat,
+    longitude: lng,
+    timestamp: at,
+    accuracy: 8,
+    altitude: 0,
+    altitudeAccuracy: 0,
+    heading: 0,
+    headingAccuracy: 0,
+    speed: 0,
+    speedAccuracy: 0,
+  );
 }
 
 /// courier-service `DutyResponse` for an open session.

@@ -11,6 +11,7 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import androidx.core.app.NotificationManagerCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -26,7 +27,12 @@ class MainActivity : FlutterActivity() {
         // Android 13+: the on-duty foreground-service notification needs POST_NOTIFICATIONS.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "branch_ops/notifications")
             .setMethodCallHandler { call, result ->
-                if (call.method == "request") requestNotifications(result) else result.notImplemented()
+                when (call.method) {
+                    "request" -> requestNotifications(result)
+                    // No prompt: true when notifications can show (also false if blocked before Android 13).
+                    "enabled" -> result.success(NotificationManagerCompat.from(this).areNotificationsEnabled())
+                    else -> result.notImplemented()
+                }
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "branch_ops/text_reader")
             .setMethodCallHandler { call, result ->
