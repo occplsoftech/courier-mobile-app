@@ -11,6 +11,7 @@ class BranchOpsApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => MaterialApp.router(
     title: 'Courier Pro',
     debugShowCheckedModeBanner: false,
+    scaffoldMessengerKey: rootMessengerKey,
     theme: AppTheme.light(),
     routerConfig: ref.watch(routerProvider),
   );

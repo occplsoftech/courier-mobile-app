@@ -6,6 +6,7 @@ import 'package:branch_ops/core/network/auth_interceptor.dart';
 import 'package:branch_ops/core/storage/secure_store.dart';
 import 'package:branch_ops/app.dart';
 import 'package:branch_ops/features/auth/application/auth_controller.dart';
+import 'package:branch_ops/features/duty/data/duty_location.dart';
 import 'package:branch_ops/features/pod/data/pod_capture.dart';
 import 'package:branch_ops/features/pod/presentation/pod_page.dart';
 import 'package:branch_ops/router.dart';
@@ -14,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fakes.dart';
 
@@ -99,6 +101,10 @@ class _Server {
         status = 'DELIVERED';
         if (deliverTimesOut) throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
         return (status: 200, body: ok(_shipment(status: 'DELIVERED')));
+      case '/api/v1/me/duty':
+        return (status: 200, body: ok(dutyJson())); // POD opens only on duty
+      case '/api/v1/me/locations':
+        return (status: 200, body: ok({'accepted': 0, 'dropped': 0}));
       case '/api/v1/me/drs':
       case '/api/v1/me/thc':
         return (status: 200, body: ok(<Object>[]));
@@ -145,6 +151,7 @@ Future<void> _open(
   tester.view.physicalSize = const Size(420, 1400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
+  SharedPreferences.setMockInitialValues({});
   final adapter = FakeAdapter(server.handle);
   Dio dio() => Dio(BaseOptions(baseUrl: 'https://api.test'))..httpClientAdapter = adapter;
   await tester.pumpWidget(
@@ -165,6 +172,7 @@ Future<void> _open(
         podClockProvider.overrideWithValue(clock ?? () => DateTime.utc(2026, 12, 1, 10, 15, 30)),
         // Isolates do not finish under the widget-test fake clock: stamp inline.
         podStampRunnerProvider.overrideWithValue(stamp ?? (jpeg, lines) async => burnStamp(jpeg, lines)),
+        dutyLocationSourceProvider.overrideWithValue(FakeDutyLocation()),
       ],
       child: const BranchOpsApp(),
     ),

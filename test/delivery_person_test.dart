@@ -1,6 +1,8 @@
+import 'package:branch_ops/features/duty/data/duty_location.dart';
 import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fakes.dart';
@@ -19,6 +21,9 @@ const _perms = [
 ];
 
 String _day(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+/// On duty, with the device location faked (no platform channels).
+List<Override> _onDuty() => [dutyLocationSourceProvider.overrideWithValue(FakeDutyLocation())];
 
 void main() {
   late List<RequestOptions> seen;
@@ -54,6 +59,9 @@ void main() {
       seen.add(r);
       return switch (r.path) {
         '/api/v1/me/drs' => (status: 200, body: ok(list)),
+        // Release 2: runs open only on duty.
+        '/api/v1/me/duty' => (status: 200, body: ok(dutyJson())),
+        '/api/v1/me/locations' => (status: 200, body: ok({'accepted': 0, 'dropped': 0})),
         '/api/v1/me/thc' => (
           status: 200,
           body: ok([
@@ -90,7 +98,7 @@ void main() {
   }
 
   testWidgets('home lists own runs and opens run', (t) async {
-    await pumpSignedInApp(t, server(), roles: const ['DELIVERY_PERSON'], permissions: _perms);
+    await pumpSignedInApp(t, server(), roles: const ['DELIVERY_PERSON'], permissions: _perms, overrides: _onDuty());
 
     expect(find.text("Today's runs"), findsOneWidget);
     expect(find.text('DRS-001'), findsOneWidget);
@@ -146,7 +154,7 @@ void main() {
   });
 
   testWidgets('THCs read-only', (t) async {
-    await pumpSignedInApp(t, server(), roles: const ['DELIVERY_PERSON'], permissions: _perms);
+    await pumpSignedInApp(t, server(), roles: const ['DELIVERY_PERSON'], permissions: _perms, overrides: _onDuty());
 
     expect(find.text('My THCs'), findsOneWidget);
     await t.scrollUntilVisible(find.text('THC-77'), 100);
@@ -170,12 +178,19 @@ void main() {
       server(runs: const []),
       roles: const ['DELIVERY_PERSON'],
       permissions: _perms,
+      overrides: _onDuty(),
     );
     expect(find.text('No runs assigned today'), findsOneWidget);
   });
 
   testWidgets('booking route redirects home', (t) async {
-    final c = await pumpSignedInApp(t, server(), roles: const ['DELIVERY_PERSON'], permissions: _perms);
+    final c = await pumpSignedInApp(
+      t,
+      server(),
+      roles: const ['DELIVERY_PERSON'],
+      permissions: _perms,
+      overrides: _onDuty(),
+    );
     c.read(routerProvider).go('/bookings');
     await t.pumpAndSettle();
     expect(c.read(routerProvider).state.matchedLocation, '/home');
@@ -199,7 +214,7 @@ void main() {
   });
 
   testWidgets('drawer shows only Home, Upload POD and Sign out', (t) async {
-    await pumpSignedInApp(t, server(), roles: const ['DELIVERY_PERSON'], permissions: _perms);
+    await pumpSignedInApp(t, server(), roles: const ['DELIVERY_PERSON'], permissions: _perms, overrides: _onDuty());
     await t.tap(find.byTooltip('Menu'));
     await t.pumpAndSettle();
     expect(find.text('Upload POD'), findsOneWidget);
@@ -217,7 +232,7 @@ void main() {
   });
 
   testWidgets('run page offers POD and Could not deliver for an out-for-delivery row', (t) async {
-    await pumpSignedInApp(t, server(), roles: const ['DELIVERY_PERSON'], permissions: _perms);
+    await pumpSignedInApp(t, server(), roles: const ['DELIVERY_PERSON'], permissions: _perms, overrides: _onDuty());
     await t.tap(find.text('DRS-001'));
     await t.pumpAndSettle();
     expect(find.text('POD'), findsOneWidget);
