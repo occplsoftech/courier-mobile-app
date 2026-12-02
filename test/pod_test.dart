@@ -17,7 +17,11 @@ import 'package:image/image.dart' as img;
 
 import 'support/fakes.dart';
 
-Map<String, dynamic> _shipment({String status = 'OUT_FOR_DELIVERY', Map<String, dynamic>? undelivered}) => {
+Map<String, dynamic> _shipment({
+  String status = 'OUT_FOR_DELIVERY',
+  Map<String, dynamic>? undelivered,
+  Map<String, dynamic>? installation,
+}) => {
   'id': 's1',
   'shipmentNumber': 'BK-1',
   'trackingNumber': 'AWB1',
@@ -26,6 +30,7 @@ Map<String, dynamic> _shipment({String status = 'OUT_FOR_DELIVERY', Map<String, 
   'receiverContact': '9123456780',
   'receiverAddress': 'MG Road',
   'undelivered': undelivered,
+  'installation': installation,
 };
 
 /// courier-service `ShipmentResponse.undelivered`: the last attempt and the count.
@@ -53,7 +58,11 @@ class _Server {
     this.undelivered,
     this.roles = const ['BOOKING_OPERATOR'],
     this.deliverRefusal,
+    this.installation,
   });
+
+  /// courier-service `ShipmentResponse.installation`: set when the customer asked for installation.
+  final Map<String, dynamic>? installation;
 
   final List<String> roles;
 
@@ -82,7 +91,7 @@ class _Server {
           body: ok(loginJson(permissions: ['SHIPMENT_READ', 'DELIVERY_UPLOAD', 'DELIVERY_DELIVER'], roles: roles)),
         );
       case '/api/v1/shipments/s1':
-        return (status: 200, body: ok(_shipment(status: status, undelivered: undelivered)));
+        return (status: 200, body: ok(_shipment(status: status, undelivered: undelivered, installation: installation)));
       case '/api/v1/shipments/track/AWB1':
         return (status: 200, body: ok(_shipment(status: status, undelivered: undelivered)));
       case '/api/v1/shipments/s1/pod/verification':
@@ -410,6 +419,47 @@ void main() {
     await _open(tester, server);
     await _complete(tester);
     expect(find.textContaining(msg), findsOneWidget);
+  });
+
+  group('installation', () {
+    final pod = {'id': 'pod-0', 'verificationStatus': 'PENDING', 'capturedAt': '2026-12-01T10:15:30Z'};
+
+    testWidgets('a shipment booked with installation cannot be completed until Installed / Not installed is picked', (
+      tester,
+    ) async {
+      final server = _Server(roles: ['DELIVERY_PERSON'], existingPod: pod, installation: {'status': null});
+      await _open(tester, server);
+      await tester.ensureVisible(find.text('Complete delivery'));
+      final complete = find.ancestor(of: find.text('Complete delivery'), matching: find.bySubtype<ButtonStyleButton>());
+      expect(tester.widget<ButtonStyleButton>(complete).onPressed, isNull);
+
+      await tester.tap(find.text('Installed'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<ButtonStyleButton>(complete).onPressed, isNotNull);
+      await _complete(tester);
+
+      expect((server.delivers.single.data as Map)['installed'], isTrue);
+    });
+
+    testWidgets('not installed is sent as false', (tester) async {
+      final server = _Server(roles: ['DELIVERY_PERSON'], existingPod: pod, installation: {'status': null});
+      await _open(tester, server);
+      await tester.ensureVisible(find.text('Not installed'));
+      await tester.tap(find.text('Not installed'));
+      await tester.pumpAndSettle();
+      await _complete(tester);
+
+      expect((server.delivers.single.data as Map)['installed'], isFalse);
+    });
+
+    testWidgets('a shipment without installation shows no choice and sends nothing', (tester) async {
+      final server = _Server(roles: ['DELIVERY_PERSON'], existingPod: pod);
+      await _open(tester, server);
+      expect(find.text('Installation'), findsNothing);
+      await _complete(tester);
+
+      expect((server.delivers.single.data as Map).containsKey('installed'), isFalse);
+    });
   });
 
   testWidgets('shipment not out for delivery cannot get a POD', (tester) async {

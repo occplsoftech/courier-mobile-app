@@ -123,20 +123,28 @@ class PodRepository {
 
   /// Closes the delivery. Only this call changes the shipment's status; the
   /// server checks it is OUT_FOR_DELIVERY and on a DRS.
-  Future<ShipmentDetail> deliver({required String shipmentId, required String receiverName, String? remarks}) =>
-      _api.post(
-        '/api/v1/shipment-movement/deliver',
-        body: {
-          'shipmentId': shipmentId,
-          'receiverName': receiverName,
-          'remarks': (remarks == null || remarks.trim().isEmpty) ? null : remarks.trim(),
-          // POD files are already stored by the verify upload, as on the web delivery page.
-          'otp': null,
-          'signatureUrl': null,
-          'photoUrl': null,
-        },
-        parse: (d) => ShipmentDetail.fromJson(jMap(d)),
-      );
+  ///
+  /// [installed]: for a shipment booked with installation, whether it was installed (the server then adds the
+  /// installation charge); null when the shipment does not need it.
+  Future<ShipmentDetail> deliver({
+    required String shipmentId,
+    required String receiverName,
+    String? remarks,
+    bool? installed,
+  }) => _api.post(
+    '/api/v1/shipment-movement/deliver',
+    body: {
+      'shipmentId': shipmentId,
+      'receiverName': receiverName,
+      'remarks': (remarks == null || remarks.trim().isEmpty) ? null : remarks.trim(),
+      // POD files are already stored by the verify upload, as on the web delivery page.
+      'otp': null,
+      'signatureUrl': null,
+      'photoUrl': null,
+      'installed': ?installed,
+    },
+    parse: (d) => ShipmentDetail.fromJson(jMap(d)),
+  );
 
   /// Records a failed attempt (`POST /shipment-movement/{id}/undelivered`); the
   /// shipment goes back to IN_SCAN at the delivery branch. Not idempotent: each
