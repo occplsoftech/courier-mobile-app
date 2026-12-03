@@ -136,6 +136,9 @@ class AuthController extends Notifier<AuthState> implements TokenSource {
     if (session == null) return null;
     try {
       final fresh = await _repo.refresh(session.refreshToken);
+      // Signed out (or signed in as someone else) while the refresh was in flight:
+      // keep that, never bring the old session back.
+      if (!identical(_session, session)) return null;
       await _adopt(fresh);
       return fresh;
     } on ApiException catch (e) {

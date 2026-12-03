@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:branch_ops/core/network/api_client.dart';
 import 'package:branch_ops/core/network/api_exception.dart';
+import 'package:branch_ops/core/storage/secure_store.dart';
 import 'package:branch_ops/features/auth/application/auth_controller.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -195,6 +196,28 @@ void main() {
       expect(c.read(authControllerProvider), isA<AuthSignedOut>());
       expect(adapter.requests.single.path, '/api/v1/auth/logout');
       expect(adapter.requests.single.data, {'refreshToken': 'refresh-1', 'allDevices': false});
+    });
+
+    test('logout during a refresh stays signed out', () async {
+      final (adapter, c) = await signedIn();
+      final gate = Completer<void>();
+      adapter.handler = (r) async {
+        if (r.path == '/api/v1/auth/refresh') {
+          await gate.future;
+          return (status: 200, body: ok(loginJson(access: 'access-2', refresh: 'refresh-2')));
+        }
+        return r.path == '/api/v1/auth/logout' ? (status: 200, body: ok(null)) : (status: 401, body: errorBody('x'));
+      };
+      final store = c.read(secureStoreProvider) as MemoryStore;
+
+      final call = c.read(apiClientProvider).get('/api/v1/x', parse: (d) => d);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      await c.read(authControllerProvider.notifier).logout();
+      gate.complete();
+      await expectLater(call, throwsA(isA<ApiException>()));
+
+      expect(c.read(authControllerProvider), isA<AuthSignedOut>());
+      expect(store.values.containsKey('refresh'), isFalse);
     });
   });
 }

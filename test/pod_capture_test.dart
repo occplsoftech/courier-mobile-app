@@ -7,14 +7,12 @@ void main() {
   final at = DateTime.utc(2026, 12, 1, 10, 15, 30);
   final local = at.toLocal();
   String two(int n) => n.toString().padLeft(2, '0');
-  final expectedTime = '${two(local.day)} Dec ${local.year}, ${two(local.hour)}:${two(local.minute)}:${two(local.second)}';
+  final expectedTime =
+      '${two(local.day)} Dec ${local.year}, ${two(local.hour)}:${two(local.minute)}:${two(local.second)}';
 
   test('stampLines', () {
     final lines = podStampLines(
-      PodCapture(
-        capturedAt: at,
-        fix: const PodFix(lat: 12.9715987, lng: 77.5945627, accuracyM: 12),
-      ),
+      PodCapture(capturedAt: at, fix: const PodFix(lat: 12.9715987, lng: 77.5945627, accuracyM: 12)),
       'AWB1',
     );
     expect(lines, [expectedTime, '12.971599, 77.594563 ±12 m', 'AWB1']);
