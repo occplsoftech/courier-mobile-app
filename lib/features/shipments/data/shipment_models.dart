@@ -114,6 +114,12 @@ class ShipmentDetail {
   num? n(String key) => jNum(raw[key]);
   DateTime? t(String key) => jTime(raw[key]);
 
+  /// The customer asked for installation at delivery (portal booking): the delivery person records Installed / Not installed.
+  bool get installationRequired => raw['installation'] is Map;
+
+  /// INSTALLED, NOT_INSTALLED, or null when not recorded yet (or not booked with installation).
+  String? get installationStatus => installationRequired ? jStr((raw['installation'] as Map)['status']) : null;
+
   String? get bookingBranchId => s('bookingBranchId');
   String? get deliveryBranchId => s('deliveryBranchId');
   String? get currentLocationId => s('currentLocationId');
