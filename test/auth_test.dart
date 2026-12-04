@@ -57,6 +57,45 @@ void main() {
       expect(state, isA<AuthRestoreFailed>());
       expect(store.values['refresh'], 'saved');
     });
+
+    test('no connection for a moment at start: retries by itself and stays signed in', () async {
+      final store = MemoryStore()..values['refresh'] = 'saved';
+      final adapter = FakeAdapter((r) async => throw DioException.connectionError(requestOptions: r, reason: 'x'));
+      final c = testContainer(adapter: adapter, store: store);
+      var calls = 0;
+      adapter.handler = (r) async {
+        if (++calls == 1) throw DioException.connectionError(requestOptions: r, reason: 'waking up');
+        return (status: 200, body: ok(loginJson(refresh: 'rotated')));
+      };
+
+      final state = await settledAuth(c);
+
+      expect(state, isA<AuthSignedIn>());
+      expect(calls, 2);
+      expect(store.values['refresh'], 'rotated');
+    });
+
+    test('a 409 conflict on renew is not a sign-out: token kept, retry offered', () async {
+      final store = MemoryStore()..values['refresh'] = 'saved';
+      final c = testContainer(
+        adapter: FakeAdapter((_) async => (status: 409, body: errorBody('Please try again'))),
+        store: store,
+      );
+
+      expect(await settledAuth(c), isA<AuthRestoreFailed>());
+      expect(store.values['refresh'], 'saved');
+    });
+
+    test('a timeout is not retried (the server may have used the token)', () async {
+      final store = MemoryStore()..values['refresh'] = 'saved';
+      final adapter = FakeAdapter(
+        (r) async => throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout),
+      );
+      final c = testContainer(adapter: adapter, store: store);
+
+      expect(await settledAuth(c), isA<AuthRestoreFailed>());
+      expect(adapter.requests, hasLength(1));
+    });
   });
 
   group('login', () {

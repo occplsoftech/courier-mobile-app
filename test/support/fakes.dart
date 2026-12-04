@@ -120,6 +120,7 @@ ProviderContainer testContainer({required FakeAdapter adapter, MemoryStore? stor
         return d;
       }),
       tokenSourceProvider.overrideWith((ref) => ref.watch(authControllerProvider.notifier)),
+      restoreRetryDelaysProvider.overrideWithValue(const [Duration.zero, Duration.zero]),
     ],
   );
   return container;

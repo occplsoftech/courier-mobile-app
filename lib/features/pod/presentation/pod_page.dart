@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -23,13 +23,17 @@ import 'failed_delivery.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
 import '../data/pod_capture.dart';
+import '../data/pod_draft.dart';
 import 'proof_photos_section.dart';
 
 /// POD: find the shipment, upload proof, then close the delivery on the server.
 class PodPage extends ConsumerStatefulWidget {
-  const PodPage({super.key, this.shipmentId});
+  const PodPage({super.key, this.shipmentId, this.resume = false});
 
   final String? shipmentId;
+
+  /// Android closed the app while the camera was open: restore the saved draft and the photo.
+  final bool resume;
 
   @override
   ConsumerState<PodPage> createState() => _PodPageState();
@@ -79,7 +83,10 @@ class _PodPageState extends ConsumerState<PodPage> {
       stamp: ref.read(podStampRunnerProvider),
     )..addListener(_onCamera);
     if (widget.shipmentId != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _load(byId: widget.shipmentId));
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        await _load(byId: widget.shipmentId);
+        if (widget.resume) await _resume();
+      });
     }
   }
 
@@ -153,10 +160,107 @@ class _PodPageState extends ConsumerState<PodPage> {
     }
   }
 
+  /// The picker, wrapped so that the page's state is saved while the camera is open (Android may close the app).
+  /// Read before any await.
+  Future<Uint8List?> Function(ImageSource) _picker(PodPhotoTarget target) {
+    final pick = ref.read(podImagePickerProvider);
+    final drafts = ref.read(podDraftStoreProvider);
+    final userId = ref.read(sessionProvider)?.userId;
+    return (source) async {
+      final s = _shipment;
+      if (s != null && userId != null) {
+        try {
+          await drafts.save(
+            PodDraft(
+              userId: userId,
+              shipmentId: s.id,
+              target: target,
+              gallery: source != ImageSource.camera,
+              receiver: _receiver.text,
+              remarks: _remarks.text,
+              savedAt: DateTime.now(),
+            ),
+          );
+        } catch (_) {
+          // Without a draft the photo is only lost if Android closes the app; still take it.
+        }
+      }
+      try {
+        return await pick(source);
+      } on PlatformException catch (e) {
+        throw ApiException(
+          ApiErrorKind.validation,
+          e.code == 'camera_access_denied' || e.code == 'photo_access_denied'
+              ? 'Camera permission is off. Allow it in Settings, then try again.'
+              : 'The camera could not be opened. Try again.',
+        );
+      } finally {
+        unawaited(drafts.clear().catchError((_) {}));
+      }
+    };
+  }
+
+  /// Restores what the page had before Android closed the app, then the photo the camera returned.
+  Future<void> _resume() async {
+    final userId = ref.read(sessionProvider)?.userId;
+    final drafts = ref.read(podDraftStoreProvider);
+    final lostPhoto = ref.read(podLostPhotoProvider);
+    PodDraft? draft;
+    try {
+      draft = userId == null ? null : await drafts.read(userId: userId);
+      await drafts.clear();
+    } catch (_) {
+      return;
+    }
+    if (!mounted || draft == null || _shipment?.id != draft.shipmentId) return;
+    if (draft.receiver.trim().isNotEmpty) _receiver.text = draft.receiver;
+    _remarks.text = draft.remarks;
+    Uint8List? bytes;
+    try {
+      bytes = await lostPhoto();
+    } catch (_) {
+      bytes = null;
+    }
+    if (!mounted) return;
+    if (bytes == null) {
+      showFailure(
+        context,
+        const ApiException(
+          ApiErrorKind.validation,
+          'The app was closed while the camera was open. Take the photo again.',
+        ),
+      );
+      return;
+    }
+    final photo = bytes;
+    final source = draft.gallery ? ImageSource.gallery : ImageSource.camera;
+    if (draft.target == PodPhotoTarget.proof) {
+      await _proof?.add(source, (_) async => photo);
+    } else {
+      await _usePhoto(photo, source);
+    }
+  }
+
   Future<void> _pick(ImageSource source) async {
     if (_capturing != null) return;
-    final bytes = await ref.read(podImagePickerProvider)(source);
+    final Uint8List? bytes;
+    try {
+      bytes = await _picker(PodPhotoTarget.pod)(source);
+    } catch (e) {
+      if (mounted) {
+        showFailure(
+          context,
+          e is ApiException ? e : const ApiException(ApiErrorKind.validation, 'Photo could not be read. Try again.'),
+        );
+      }
+      return;
+    }
     if (bytes == null || !mounted) return;
+    await _usePhoto(bytes, source);
+  }
+
+  /// Camera photos get the location stamp; gallery photos are used as picked.
+  Future<void> _usePhoto(Uint8List bytes, ImageSource source) async {
     if (source != ImageSource.camera) {
       setState(() {
         _photo = bytes;
@@ -530,7 +634,12 @@ class _PodPageState extends ConsumerState<PodPage> {
           TextButton(onPressed: () => setState(() => _replacing = false), child: const Text('Keep the existing POD')),
       ],
       if (s.status == 'OUT_FOR_DELIVERY' && _proof != null)
-        ProofPhotosSection(key: ValueKey(_proof), controller: _proof!, cameraOnly: cameraOnly),
+        ProofPhotosSection(
+          key: ValueKey(_proof),
+          controller: _proof!,
+          cameraOnly: cameraOnly,
+          pick: _picker(PodPhotoTarget.proof),
+        ),
       if (podReady) ...[
         const SizedBox(height: 12),
         TextField(

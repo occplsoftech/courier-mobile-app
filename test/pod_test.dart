@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:typed_data';
+import 'dart:convert';
 
 import 'package:branch_ops/core/network/api_client.dart';
 import 'package:branch_ops/core/network/auth_interceptor.dart';
@@ -8,12 +8,15 @@ import 'package:branch_ops/app.dart';
 import 'package:branch_ops/features/auth/application/auth_controller.dart';
 import 'package:branch_ops/features/duty/data/duty_location.dart';
 import 'package:branch_ops/features/pod/data/pod_capture.dart';
+import 'package:branch_ops/features/pod/data/pod_draft.dart';
 import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fakes.dart';
@@ -83,6 +86,7 @@ class _Server {
   /// Last failed attempt as the server reports it on the shipment; null when none.
   Map<String, dynamic>? undelivered;
   final fails = <RequestOptions>[];
+  final proofUploads = <RequestOptions>[];
 
   Future<FakeResponse> handle(RequestOptions r) async {
     switch (r.path) {
@@ -129,6 +133,9 @@ class _Server {
         }
         if (failTimesOut) throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
         return (status: 200, body: ok(_shipment(status: 'IN_SCAN', undelivered: after)));
+      case '/api/v1/shipments/s1/pod/proof-photos' when r.method == 'POST':
+        proofUploads.add(r);
+        return (status: 200, body: ok(<Object>[]));
       default:
         return (status: 200, body: ok(null));
     }
@@ -149,7 +156,10 @@ Future<void> _failWith(WidgetTester tester, String reason, {String? note}) async
 Future<void> _open(
   WidgetTester tester,
   _Server server, {
-  String route = '/pod?shipmentId=s1',
+  String? route = '/pod?shipmentId=s1',
+  Map<String, Object> prefs = const {},
+  Future<Uint8List?> Function(ImageSource source)? picker,
+  Future<Uint8List?> Function()? lostPhoto,
   PodFix? fix,
   Future<PodFix?> Function()? locate,
   DateTime Function()? clock,
@@ -159,7 +169,7 @@ Future<void> _open(
   tester.view.physicalSize = const Size(420, 1400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  SharedPreferences.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues(prefs);
   final adapter = FakeAdapter(server.handle);
   Dio dio() => Dio(BaseOptions(baseUrl: 'https://api.test'))..httpClientAdapter = adapter;
   await tester.pumpWidget(
@@ -175,7 +185,8 @@ Future<void> _open(
         }),
         tokenSourceProvider.overrideWith((ref) => ref.watch(authControllerProvider.notifier)),
         // A tiny JPEG stand-in instead of opening the camera.
-        podImagePickerProvider.overrideWithValue((_) async => photo ?? _jpegPhoto),
+        podImagePickerProvider.overrideWithValue(picker ?? (_) async => photo ?? _jpegPhoto),
+        podLostPhotoProvider.overrideWithValue(lostPhoto ?? () async => null),
         podLocationProvider.overrideWithValue(locate ?? () async => fix),
         podClockProvider.overrideWithValue(clock ?? () => DateTime.utc(2026, 12, 1, 10, 15, 30)),
         // Isolates do not finish under the widget-test fake clock: stamp inline.
@@ -186,6 +197,7 @@ Future<void> _open(
     ),
   );
   await tester.pumpAndSettle();
+  if (route == null) return;
   final container = ProviderScope.containerOf(tester.element(find.byType(BranchOpsApp)));
   unawaited(container.read(routerProvider).push(route));
   await tester.pumpAndSettle();
@@ -647,5 +659,150 @@ void main() {
     expect(find.text('3 failed attempts · last: Other'), findsOneWidget);
     expect(find.textContaining('Shop closed'), findsOneWidget);
     expect(find.textContaining('Due for return'), findsOneWidget);
+  });
+
+  group('Android closes the app while the camera is open', () {
+    String draftJson({String target = 'pod', String userId = 'user-1', DateTime? savedAt}) => jsonEncode(
+      PodDraft(
+        userId: userId,
+        shipmentId: 's1',
+        target: target == 'proof' ? PodPhotoTarget.proof : PodPhotoTarget.pod,
+        gallery: false,
+        receiver: 'Sita (neighbour)',
+        remarks: 'Left at gate',
+        savedAt: savedAt ?? DateTime.now(),
+      ).toJson(),
+    );
+
+    testWidgets('the camera keeps a draft only while it is open', (tester) async {
+      String? during;
+      final server = _Server();
+      await _open(
+        tester,
+        server,
+        picker: (_) async {
+          during = (await SharedPreferences.getInstance()).getString('pod.cameraDraft');
+          return _jpegPhoto;
+        },
+      );
+      await tester.enterText(find.widgetWithText(TextField, 'Ravi Kumar'), 'Sita (neighbour)');
+      await tester.tap(find.text('Take photo'));
+      await tester.pumpAndSettle();
+
+      final draft = PodDraft.fromJson(jsonDecode(during!))!;
+      expect(draft.shipmentId, 's1');
+      expect(draft.userId, 'user-1');
+      expect(draft.receiver, 'Sita (neighbour)');
+      expect(draft.target, PodPhotoTarget.pod);
+      expect((await SharedPreferences.getInstance()).getString('pod.cameraDraft'), isNull, reason: 'cleared after');
+    });
+
+    testWidgets('next start reopens the POD with the draft and the photo, ready to upload', (tester) async {
+      final server = _Server();
+      await _open(
+        tester,
+        server,
+        route: null,
+        prefs: {'pod.cameraDraft': draftJson()},
+        lostPhoto: () async => _jpegPhoto,
+      );
+
+      expect(find.text('Proof of Delivery'), findsOneWidget, reason: 'reopened by itself');
+      expect(find.text('Sita (neighbour)'), findsOneWidget);
+      expect(find.text('Retake'), findsOneWidget, reason: 'the photo is back');
+      expect((await SharedPreferences.getInstance()).getString('pod.cameraDraft'), isNull);
+
+      await tester.tap(find.text('Upload POD'));
+      await tester.pumpAndSettle();
+      final fields = Map.fromEntries((server.uploads.single.data as FormData).fields);
+      expect(fields['receiverName'], 'Sita (neighbour)');
+      expect(fields['capturedAt'], isNotNull, reason: 'a camera photo is stamped');
+    });
+
+    testWidgets('a delivery person gets the POD back once duty is restored', (tester) async {
+      final server = _Server(roles: ['DELIVERY_PERSON']);
+      await _open(
+        tester,
+        server,
+        route: null,
+        prefs: {'pod.cameraDraft': draftJson()},
+        lostPhoto: () async => _jpegPhoto,
+        fix: const PodFix(lat: 1, lng: 2, accuracyM: 3),
+      );
+
+      expect(find.text('Proof of Delivery'), findsOneWidget);
+      expect(find.text('Retake'), findsOneWidget);
+    });
+
+    testWidgets('a proof photo taken then is uploaded as a proof photo', (tester) async {
+      final server = _Server();
+      await _open(
+        tester,
+        server,
+        route: null,
+        prefs: {'pod.cameraDraft': draftJson(target: 'proof')},
+        lostPhoto: () async => _jpegPhoto,
+      );
+
+      expect(server.uploads, isEmpty, reason: 'not used as the POD photo');
+      expect(find.text('Take photo'), findsOneWidget);
+      expect(server.proofUploads, hasLength(1));
+    });
+
+    testWidgets('photo not recoverable: the page says so instead of failing silently', (tester) async {
+      await _open(tester, _Server(), route: null, prefs: {'pod.cameraDraft': draftJson()});
+
+      expect(find.text('Proof of Delivery'), findsOneWidget);
+      expect(find.textContaining('closed while the camera was open'), findsOneWidget);
+      expect(find.text('Sita (neighbour)'), findsOneWidget, reason: 'typed details are kept');
+    });
+
+    testWidgets('an old draft or another person\'s draft is ignored', (tester) async {
+      await _open(
+        tester,
+        _Server(),
+        route: null,
+        prefs: {'pod.cameraDraft': draftJson(savedAt: DateTime.now().subtract(const Duration(hours: 2)))},
+        lostPhoto: () async => _jpegPhoto,
+      );
+      expect(find.text('Proof of Delivery'), findsNothing);
+
+      await _open(
+        tester,
+        _Server(),
+        route: null,
+        prefs: {'pod.cameraDraft': draftJson(userId: 'someone-else')},
+        lostPhoto: () async => _jpegPhoto,
+      );
+      expect(find.text('Proof of Delivery'), findsNothing);
+    });
+  });
+
+  testWidgets('camera that cannot open shows why', (tester) async {
+    await _open(tester, _Server(), picker: (_) async => throw PlatformException(code: 'camera_access_denied'));
+    await tester.tap(find.text('Take photo'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Camera permission is off'), findsOneWidget);
+  });
+
+  group('compression', () {
+    test('a large camera photo becomes an upright JPEG of at most 1600 px', () {
+      final big = img.Image(width: 4000, height: 3000);
+      big.exif.imageIfd.orientation = 6; // stored sideways, as many phones do
+      final out = img.decodeJpg(compressPhoto(Uint8List.fromList(img.encodeJpg(big, quality: 95))))!;
+
+      expect((out.width, out.height), (1200, 1600), reason: 'rotated upright, long side 1600');
+    });
+
+    test('a PNG from the gallery is sent as JPEG', () {
+      final png = Uint8List.fromList(img.encodePng(img.Image(width: 800, height: 600)));
+      final out = compressPhoto(png);
+      expect(img.findDecoderForData(out), isA<img.JpegDecoder>());
+    });
+
+    test('not an image is a clear error', () {
+      expect(() => compressPhoto(Uint8List.fromList([1, 2, 3])), throwsFormatException);
+    });
   });
 }

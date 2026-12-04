@@ -93,9 +93,13 @@ class ProofPhotosController extends ChangeNotifier {
         // A gallery pick has no fix and no stamp; it carries the pick time.
         item = PendingProof(bytes, PodCapture(capturedAt: camera.clock()));
       }
-    } catch (_) {
+    } catch (e) {
       if (!_disposed) {
-        onError?.call(const ApiException(ApiErrorKind.validation, 'Photo could not be processed. Retake it.'));
+        onError?.call(
+          e is ApiException
+              ? e
+              : const ApiException(ApiErrorKind.validation, 'Photo could not be processed. Retake it.'),
+        );
       }
       return;
     } finally {
@@ -145,9 +149,12 @@ class ProofPhotosController extends ChangeNotifier {
 
 /// "Proof photos (optional, up to 5)": a thumbnail row and an Add photo button. Each photo uploads right away.
 class ProofPhotosSection extends ConsumerStatefulWidget {
-  const ProofPhotosSection({super.key, required this.controller, required this.cameraOnly});
+  const ProofPhotosSection({super.key, required this.controller, required this.cameraOnly, this.pick});
 
   final ProofPhotosController controller;
+
+  /// The picker to use (the POD page's, which saves a draft while the camera is open); defaults to the plain one.
+  final Future<Uint8List?> Function(ImageSource source)? pick;
 
   /// A delivery person gets the camera only.
   final bool cameraOnly;
@@ -165,7 +172,7 @@ class _ProofPhotosSectionState extends ConsumerState<ProofPhotosSection> {
     };
   }
 
-  void _add(ImageSource source) => widget.controller.add(source, ref.read(podImagePickerProvider));
+  void _add(ImageSource source) => widget.controller.add(source, widget.pick ?? ref.read(podImagePickerProvider));
 
   @override
   Widget build(BuildContext context) {

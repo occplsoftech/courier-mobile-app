@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -32,11 +34,37 @@ List<String> podStampLines(PodCapture c, String trackingNumber) {
   ];
 }
 
+/// Longest side of every photo the app uploads.
+const podPhotoMaxSide = 1600;
+
+/// JPEG quality of every photo the app uploads: small on mobile data, still readable.
+const podJpegQuality = 70;
+
+/// Decodes [bytes], turns it upright (cameras often store the rotation as an EXIF flag that is lost on
+/// re-encoding, which left stamped photos sideways) and shrinks it to [podPhotoMaxSide] on the long side.
+img.Image _uprightPhoto(Uint8List bytes) {
+  final decoded = img.decodeImage(bytes);
+  if (decoded == null) throw const FormatException('Photo could not be read.');
+  var photo = img.bakeOrientation(decoded);
+  if (math.max(photo.width, photo.height) > podPhotoMaxSide) {
+    photo = photo.width >= photo.height
+        ? img.copyResize(photo, width: podPhotoMaxSide, interpolation: img.Interpolation.average)
+        : img.copyResize(photo, height: podPhotoMaxSide, interpolation: img.Interpolation.average);
+  }
+  // Camera EXIF (thumbnail, maker notes) only adds size.
+  photo.exif = img.ExifData();
+  return photo;
+}
+
+/// Any picked photo (camera or gallery, JPEG, PNG, ...) as an upright JPEG of at most [podPhotoMaxSide] px at
+/// [podJpegQuality]. Throws [FormatException] when it is not an image.
+Uint8List compressPhoto(Uint8List bytes) =>
+    Uint8List.fromList(img.encodeJpg(_uprightPhoto(bytes), quality: podJpegQuality));
+
 /// Adds a dark strip with white [lines] under the photo and returns a JPEG.
 /// The font is chosen by image width so the text stays readable on a phone photo.
 Uint8List burnStamp(Uint8List jpeg, List<String> lines) {
-  final photo = img.decodeImage(jpeg);
-  if (photo == null) throw const FormatException('Photo could not be read.');
+  final photo = _uprightPhoto(jpeg);
   final font = photo.width >= 1000
       ? img.arial48
       : photo.width >= 500
@@ -53,7 +81,7 @@ Uint8List burnStamp(Uint8List jpeg, List<String> lines) {
     img.drawString(out, line, font: font, x: pad, y: y, color: img.ColorRgb8(255, 255, 255));
     y += lineHeight + pad ~/ 2;
   }
-  return Uint8List.fromList(img.encodeJpg(out, quality: 85));
+  return Uint8List.fromList(img.encodeJpg(out, quality: podJpegQuality));
 }
 
 /// Best location fix within [limit], or null when permission is refused, the
@@ -171,10 +199,37 @@ class PodCamera extends ChangeNotifier {
   }
 }
 
-/// Picks the camera / gallery image. Overridable in tests.
+/// Compresses off the UI isolate. Overridable in tests (isolates do not finish under the widget-test fake clock).
+final podPhotoCompressorProvider = Provider<Future<Uint8List> Function(Uint8List bytes)>(
+  (ref) =>
+      (bytes) => compute(compressPhoto, bytes),
+);
+
+/// Picks the camera / gallery image, compressed ([compressPhoto]). Overridable in tests.
 final podImagePickerProvider = Provider<Future<Uint8List?> Function(ImageSource source)>((ref) {
+  final compress = ref.read(podPhotoCompressorProvider);
   return (source) async {
-    final file = await ImagePicker().pickImage(source: source, imageQuality: 70, maxWidth: 1600);
-    return file?.readAsBytes();
+    // The picker shrinks first, so the phone never holds a full-size camera photo in memory.
+    final file = await ImagePicker().pickImage(
+      source: source,
+      imageQuality: podJpegQuality,
+      maxWidth: podPhotoMaxSide.toDouble(),
+      maxHeight: podPhotoMaxSide.toDouble(),
+    );
+    if (file == null) return null;
+    return compress(await file.readAsBytes());
+  };
+});
+
+/// Android can close the app while the camera is open (low memory). The photo then reaches the next start of the
+/// app instead; this fetches it (compressed), or null when there is none. Overridable in tests.
+final podLostPhotoProvider = Provider<Future<Uint8List?> Function()>((ref) {
+  final compress = ref.read(podPhotoCompressorProvider);
+  return () async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    final lost = await ImagePicker().retrieveLostData();
+    final file = lost.file ?? lost.files?.firstOrNull;
+    if (lost.isEmpty || file == null) return null;
+    return compress(await file.readAsBytes());
   };
 });
