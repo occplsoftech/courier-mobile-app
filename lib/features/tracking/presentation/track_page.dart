@@ -56,13 +56,17 @@ class _TrackPageState extends ConsumerState<TrackPage> {
       final repo = ref.read(shipmentRepositoryProvider);
       final withCharges = ref.read(sessionProvider)?.can(Permissions.shipmentCreate) ?? false;
       final view = await repo.view(await repo.byAwb(awb), withCharges: withCharges);
-      if (mounted && request == _request) setState(() => _view = view);
+      if (mounted && request == _request) {
+        // A scanned label holds the AWB package id: show the shipment number instead.
+        _awb.text = view.shipment.number;
+        setState(() => _view = view);
+      }
     } catch (e) {
       if (mounted && request == _request) {
         setState(() {
           _view = null;
           _error = e is ApiException && e.kind == ApiErrorKind.notFound
-              ? ApiException(ApiErrorKind.notFound, 'No shipment found for AWB $awb.')
+              ? ApiException(ApiErrorKind.notFound, 'No shipment found for $awb.')
               : e;
         });
       }
@@ -92,7 +96,7 @@ class _TrackPageState extends ConsumerState<TrackPage> {
               textCapitalization: TextCapitalization.characters,
               onSubmitted: (_) => _search(),
               decoration: InputDecoration(
-                hintText: 'AWB or shipment number',
+                hintText: 'Shipment number',
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: IconButton(tooltip: 'Scan', icon: const Icon(Icons.qr_code_scanner), onPressed: _scan),
               ),
@@ -115,7 +119,10 @@ class _TrackPageState extends ConsumerState<TrackPage> {
                       ),
                     ],
                   )
-                : const EmptyView(icon: Icons.qr_code_2, message: 'Type or scan an AWB to see where the shipment is.'),
+                : const EmptyView(
+                    icon: Icons.qr_code_2,
+                    message: 'Type or scan a shipment number to see where the shipment is.',
+                  ),
           ),
         ],
       ),
@@ -148,8 +155,8 @@ class _PrintBar extends ConsumerWidget {
             child: OutlinedButton.icon(
               onPressed: () => openDocument(
                 context,
-                title: 'Labels ${s.trackingNumber}',
-                fileName: 'label-${s.trackingNumber}.pdf',
+                title: 'Labels ${s.number}',
+                fileName: 'label-${s.number}.pdf',
                 build: () => ref.read(documentServiceProvider).label(s.id),
               ),
               icon: const Icon(Icons.print_outlined, size: 18),

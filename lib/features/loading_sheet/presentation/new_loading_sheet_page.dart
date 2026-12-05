@@ -124,10 +124,10 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
         .firstOrNull;
     if (local != null) {
       if (_selected.contains(local.id)) {
-        showSuccess(context, '$awb is already selected.');
+        showSuccess(context, '${local.number} is already selected.');
       } else {
         setState(() => _selected.add(local.id));
-        showSuccess(context, '$awb added.');
+        showSuccess(context, '${local.number} added.');
       }
       return;
     }
@@ -138,7 +138,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
       final reason =
           loadingIneligibility(s, branchId: _branchId, mode: _mode, destinationId: _destinationId) ??
           'Not in the eligible list for this destination.';
-      showFailure(context, ApiException(ApiErrorKind.validation, '$awb cannot be loaded: $reason'));
+      showFailure(context, ApiException(ApiErrorKind.validation, '${s.number} cannot be loaded: $reason'));
     } on ApiException catch (e) {
       if (!mounted) return;
       showFailure(
@@ -287,7 +287,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                       controller: _scan,
                       textInputAction: TextInputAction.done,
                       onSubmitted: _addByAwb,
-                      decoration: scanDecoration('Scan or type AWB to add', onScan: _scanAwb),
+                      decoration: scanDecoration('Scan or type shipment no. to add', onScan: _scanAwb),
                     ),
                     const SizedBox(height: 12),
                     Row(
@@ -338,7 +338,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                       PickTile(
                         selected: _selected.contains(s.id),
                         onChanged: (v) => setState(() => v ? _selected.add(s.id) : _selected.remove(s.id)),
-                        title: s.trackingNumber,
+                        title: s.number,
                         badge: StatusBadge(s.status),
                         lines: [
                           RouteStrip(from: s.fromCity ?? '–', to: s.toCity ?? '–'),

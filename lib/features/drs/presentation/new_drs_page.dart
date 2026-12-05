@@ -81,13 +81,13 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
         context,
         ApiException(
           ApiErrorKind.validation,
-          '$awb is not waiting for delivery here. Receive it first, or check the AWB.',
+          '$awb is not waiting for delivery here. Receive it first, or check the shipment no.',
         ),
       );
       return;
     }
     setState(() => _selected.add(s.id));
-    showSuccess(context, '$awb added.');
+    showSuccess(context, '${s.number} added.');
   }
 
   Future<void> _pickPartner() async {
@@ -318,7 +318,7 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
                     controller: _scan,
                     onSubmitted: _addByAwb,
                     decoration: scanDecoration(
-                      'Scan or type AWB to add',
+                      'Scan or type shipment no. to add',
                       onScan: () async {
                         final v = await ScannerPage.scan(context);
                         if (v != null && mounted) _addByAwb(v);
@@ -371,7 +371,7 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
                             PickTile(
                               selected: _selected.contains(s.id),
                               onChanged: (v) => setState(() => v ? _selected.add(s.id) : _selected.remove(s.id)),
-                              title: s.trackingNumber,
+                              title: s.number,
                               color: AppColors.orange,
                               lines: [
                                 Text(

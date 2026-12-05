@@ -128,7 +128,7 @@ void main() {
     if (fromHub) {
       expect(find.text('0 of 2 scanned on this phone'), findsOneWidget);
       for (final awb in ['AWB1', 'AWB2']) {
-        await tester.enterText(find.widgetWithText(TextField, 'Scan or type AWB'), awb);
+        await tester.enterText(find.widgetWithText(TextField, 'Scan or type shipment no.'), awb);
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await tester.pumpAndSettle();
       }

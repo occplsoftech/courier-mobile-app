@@ -117,7 +117,7 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
       return;
     }
     if (_outScanned.contains(onSheet.id)) {
-      showSuccess(context, '$awb already scanned.');
+      showSuccess(context, '${onSheet.number} already scanned.');
       return;
     }
     setState(() => _scanning = true);
@@ -130,9 +130,12 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
       if (!mounted) return;
       if (r != null && r.success) {
         setState(() => _outScanned.add(onSheet.id));
-        showSuccess(context, '$awb scanned out.');
+        showSuccess(context, '${onSheet.number} scanned out.');
       } else {
-        showFailure(context, ApiException(ApiErrorKind.validation, r?.message ?? 'Out Scan failed for $awb.'));
+        showFailure(
+          context,
+          ApiException(ApiErrorKind.validation, r?.message ?? 'Out Scan failed for ${onSheet.number}.'),
+        );
       }
     } on ApiException catch (e) {
       if (mounted) showFailure(context, e);
@@ -335,7 +338,7 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
               controller: _scan,
               onSubmitted: (v) => _outScan(v, data),
               decoration: scanDecoration(
-                'Scan or type AWB',
+                'Scan or type shipment no.',
                 busy: _scanning,
                 onScan: () async {
                   final v = await ScannerPage.scan(context);
@@ -355,7 +358,7 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
                       size: 18,
                       color: _outScanned.contains(s.id) ? AppColors.success : AppColors.neutral,
                     ),
-                    label: Text(s.trackingNumber),
+                    label: Text(s.number),
                   ),
               ],
             ),

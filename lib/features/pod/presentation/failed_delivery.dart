@@ -23,7 +23,7 @@ Future<DeliveryAttempt?> recordFailedDelivery(
   BuildContext context,
   WidgetRef ref, {
   required String shipmentId,
-  required String trackingNumber,
+  required String shipmentNo,
 }) async {
   final input = await showDialog<({FailureReason reason, String note})>(
     context: context,
@@ -34,7 +34,7 @@ Future<DeliveryAttempt?> recordFailedDelivery(
     context,
     title: 'Record failed delivery?',
     message:
-        '$trackingNumber: ${input.reason.label}.\n'
+        '$shipmentNo: ${input.reason.label}.\n'
         'The shipment goes back to the branch and the attempt is counted. '
         'After ${DeliveryAttempt.returnDueAfter} failed attempts it is flagged for return.',
     confirmLabel: 'Record',
@@ -50,7 +50,7 @@ Future<DeliveryAttempt?> recordFailedDelivery(
     final attempt = await ref
         .read(podRepositoryProvider)
         .deliveryFailed(shipmentId: shipmentId, reason: input.reason, note: input.note);
-    if (context.mounted) await _showResult(context, trackingNumber, attempt);
+    if (context.mounted) await _showResult(context, shipmentNo, attempt);
     return attempt;
   } on ApiException catch (e) {
     if (!context.mounted) return null;
@@ -61,7 +61,7 @@ Future<DeliveryAttempt?> recordFailedDelivery(
       if (!context.mounted) return null;
       final now = s == null ? null : DeliveryAttempt.ofShipment(s);
       if (s != null && s.status != 'OUT_FOR_DELIVERY' && now != null && (before == null || now.attempts > before)) {
-        await _showResult(context, trackingNumber, now);
+        await _showResult(context, shipmentNo, now);
         return now;
       }
       await showDialog<void>(
@@ -83,7 +83,7 @@ Future<DeliveryAttempt?> recordFailedDelivery(
   }
 }
 
-Future<void> _showResult(BuildContext context, String trackingNumber, DeliveryAttempt a) => showDialog<void>(
+Future<void> _showResult(BuildContext context, String shipmentNo, DeliveryAttempt a) => showDialog<void>(
   context: context,
   builder: (context) => AlertDialog(
     icon: Icon(
@@ -94,9 +94,9 @@ Future<void> _showResult(BuildContext context, String trackingNumber, DeliveryAt
     title: Text('Attempt ${a.attempts} recorded'),
     content: Text(
       a.returnDue
-          ? '$trackingNumber has failed ${a.attempts} delivery attempts (${a.reasonLabel}). '
+          ? '$shipmentNo has failed ${a.attempts} delivery attempts (${a.reasonLabel}). '
                 'It is back at the branch and due for return.'
-          : '$trackingNumber is back at the branch for the next DRS (${a.reasonLabel}).',
+          : '$shipmentNo is back at the branch for the next DRS (${a.reasonLabel}).',
     ),
     actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
   ),

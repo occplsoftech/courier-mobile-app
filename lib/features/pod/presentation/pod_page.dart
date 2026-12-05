@@ -8,12 +8,15 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../core/format.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/scan_code.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/scanner_page.dart';
 import '../../../core/widgets/signature_pad.dart';
 import '../../../core/widgets/result_animation.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
+import '../../drs/data/drs_repository.dart';
+import '../../drs/data/my_work_repository.dart';
 import '../../drs/presentation/drs_widgets.dart';
 import '../../masters/data/masters.dart';
 import '../../shipments/data/shipment_models.dart';
@@ -105,6 +108,27 @@ class _PodPageState extends ConsumerState<PodPage> {
     super.dispose();
   }
 
+  /// A typed shipment number, AWB or scanned label. A delivery person may not search shipments and the server's
+  /// track lookup knows AWBs only, so a shipment number is also looked for on their own DRS runs.
+  Future<ShipmentDetail> _byNumber(String raw) async {
+    final repo = ref.read(shipmentRepositoryProvider);
+    try {
+      return await repo.byAwb(raw);
+    } on ApiException catch (e) {
+      if (e.kind != ApiErrorKind.notFound || !(ref.read(sessionProvider)?.isDeliveryPerson ?? false)) rethrow;
+      final drs = ref.read(drsRepositoryProvider);
+      for (final run in await ref.read(myWorkRepositoryProvider).runs(DateTime.now())) {
+        final hit = (await drs.runDetail(run)).rows
+            .where(
+              (r) => matchesScan(trackingNumber: r.trackingNumber, shipmentNumber: r.shipmentNumber ?? '', raw: raw),
+            )
+            .firstOrNull;
+        if (hit != null) return repo.byId(hit.shipmentId);
+      }
+      rethrow;
+    }
+  }
+
   Future<void> _load({String? byId, String? awb}) async {
     setState(() {
       _loadSeq++;
@@ -124,11 +148,11 @@ class _PodPageState extends ConsumerState<PodPage> {
     if (ref.read(sessionProvider)?.isDeliveryPerson ?? false) unawaited(_camera.warmUp());
     try {
       final repo = ref.read(shipmentRepositoryProvider);
-      final s = byId != null ? await repo.byId(byId) : await repo.byAwb(awb!);
+      final s = byId != null ? await repo.byId(byId) : await _byNumber(awb!);
       if (s.status != 'OUT_FOR_DELIVERY') {
         throw ApiException(
           ApiErrorKind.validation,
-          '${s.trackingNumber} is ${statusStyle(s.status).label.toLowerCase()}. '
+          '${s.number} is ${statusStyle(s.status).label.toLowerCase()}. '
           'POD is only for shipments out for delivery.',
         );
       }
@@ -136,12 +160,14 @@ class _PodPageState extends ConsumerState<PodPage> {
       final pod = await ref.read(podRepositoryProvider).latest(s.id);
       if (!mounted) return;
       _receiver.text = s.s('receiverName') ?? '';
+      // A scanned label holds the AWB package id: show the shipment number instead.
+      if (awb != null) _awb.text = s.number;
       setState(() {
         _shipment = s;
         _pod = pod;
         _proof = ProofPhotosController(
           shipmentId: s.id,
-          trackingNumber: s.trackingNumber,
+          trackingNumber: s.number,
           camera: _camera,
           repo: ref.read(podRepositoryProvider),
         );
@@ -273,7 +299,7 @@ class _PodPageState extends ConsumerState<PodPage> {
     // The page moved on to another shipment (or none) while this capture ran: drop it.
     bool stale() => seq != _loadSeq || _shipment?.id != shipment?.id;
     try {
-      final shot = await _camera.capture(bytes, trackingNumber: shipment?.trackingNumber ?? '', isStale: stale);
+      final shot = await _camera.capture(bytes, trackingNumber: shipment?.number ?? '', isStale: stale);
       if (shot == null || !mounted) return;
       setState(() {
         _photo = shot.jpeg;
@@ -373,8 +399,7 @@ class _PodPageState extends ConsumerState<PodPage> {
     final ok = await confirmAction(
       context,
       title: 'Complete delivery?',
-      message:
-          '${s.trackingNumber} delivered to ${_receiver.text.trim()}.$installation The server confirms the status.',
+      message: '${s.number} delivered to ${_receiver.text.trim()}.$installation The server confirms the status.',
       confirmLabel: 'Complete',
     );
     if (!ok || !mounted) return;
@@ -408,7 +433,7 @@ class _PodPageState extends ConsumerState<PodPage> {
   Future<void> _cannotDeliver() async {
     final s = _shipment;
     if (s == null) return;
-    final attempt = await recordFailedDelivery(context, ref, shipmentId: s.id, trackingNumber: s.trackingNumber);
+    final attempt = await recordFailedDelivery(context, ref, shipmentId: s.id, shipmentNo: s.number);
     if (attempt == null || !mounted) return;
     // The shipment is no longer out for delivery: nothing left to do here.
     if (widget.shipmentId != null && context.canPop()) {
@@ -445,7 +470,7 @@ class _PodPageState extends ConsumerState<PodPage> {
                 textCapitalization: TextCapitalization.characters,
                 onSubmitted: (v) => v.trim().isEmpty ? null : _load(awb: v.trim()),
                 decoration: InputDecoration(
-                  hintText: 'AWB of the delivered shipment',
+                  hintText: 'Shipment no. of the delivered shipment',
                   prefixIcon: const Icon(Icons.search),
                   suffixIcon: IconButton(
                     tooltip: 'Scan',
@@ -479,7 +504,7 @@ class _PodPageState extends ConsumerState<PodPage> {
                 height: 260,
                 child: EmptyView(
                   icon: Icons.photo_camera_outlined,
-                  message: 'Find the shipment by AWB or scan its label.',
+                  message: 'Find the shipment by shipment no. or scan its label.',
                 ),
               )
             else
@@ -508,7 +533,7 @@ class _PodPageState extends ConsumerState<PodPage> {
               Row(
                 children: [
                   Expanded(
-                    child: Text(s.trackingNumber, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                    child: Text(s.number, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                   ),
                   StatusBadge(s.status),
                 ],
@@ -762,7 +787,7 @@ class _DoneView extends StatelessWidget {
           ),
           const SizedBox(height: 26),
           Text(
-            shipment.trackingNumber,
+            shipment.number,
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
           ),

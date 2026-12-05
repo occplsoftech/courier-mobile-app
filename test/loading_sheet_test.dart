@@ -191,16 +191,16 @@ void main() {
     expect(find.text('Central Hub'), findsOneWidget, reason: 'assigned hub preselected');
     expect(find.text('Eligible shipments (2)'), findsOneWidget);
 
-    await tester.enterText(find.widgetWithText(TextField, 'Scan or type AWB to add'), 'AWB2');
+    await tester.enterText(find.widgetWithText(TextField, 'Scan or type shipment no. to add'), 'AWB2');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
-    expect(find.text('AWB2 added.'), findsOneWidget);
+    expect(find.text('BK-s2 added.'), findsOneWidget, reason: 'the shipment number, not the scanned AWB');
     expect(find.text('4.5 kg'), findsWidgets);
 
-    await tester.enterText(find.widgetWithText(TextField, 'Scan or type AWB to add'), 'AWB9');
+    await tester.enterText(find.widgetWithText(TextField, 'Scan or type shipment no. to add'), 'AWB9');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
-    expect(find.text('AWB9 cannot be loaded: Not at your branch.'), findsOneWidget);
+    expect(find.text('BK-s9 cannot be loaded: Not at your branch.'), findsOneWidget);
 
     await tester.tap(find.text('Select all'));
     await tester.pumpAndSettle();

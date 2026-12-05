@@ -29,6 +29,9 @@ class ShipmentSummary {
   final String trackingNumber;
   final String status;
   final DateTime? bookingDate;
+
+  /// What the app shows: the shipment number (see [shipmentNo]).
+  String get number => shipmentNo(shipmentNumber, trackingNumber);
   final String? fromCity;
   final String? toCity;
   final String? senderName;
@@ -106,6 +109,9 @@ class ShipmentDetail {
   final String trackingNumber;
   final String status;
   final List<ShipmentItem> items;
+
+  /// What the app shows: the shipment number (see [shipmentNo]).
+  String get number => shipmentNo(shipmentNumber, trackingNumber);
 
   /// Full `ShipmentResponse`, for fields shown as-is.
   final Map<String, dynamic> raw;

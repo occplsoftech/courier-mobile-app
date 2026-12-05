@@ -194,7 +194,7 @@ void main() {
     expect(fields['locationAvailable'], 'true');
     expect(form.files.single.key, 'photo');
     expect(form.files.single.value.length, stamped.length, reason: 'the stamped bytes are sent, not the raw photo');
-    expect(lines, contains('AWB1'));
+    expect(lines, contains('BK-1'), reason: 'the photo stamp shows the shipment number');
     expect(find.byIcon(Icons.error_outline), findsNothing);
   });
 

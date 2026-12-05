@@ -102,6 +102,9 @@ class DrsRow {
   final String? receiverAddress;
   final String? receiverContact;
   final String? paymentModeId;
+
+  /// What the app shows: the shipment number (see [shipmentNo]).
+  String get number => shipmentNo(shipmentNumber, trackingNumber);
   final num? netAmount;
   final DateTime? deliveredAt;
   final String? toCity;

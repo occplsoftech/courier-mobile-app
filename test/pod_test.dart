@@ -88,6 +88,9 @@ class _Server {
   final fails = <RequestOptions>[];
   final proofUploads = <RequestOptions>[];
 
+  /// The delivery person has a DRS run holding s1.
+  bool myRun = false;
+
   Future<FakeResponse> handle(RequestOptions r) async {
     switch (r.path) {
       case '/api/v1/auth/refresh':
@@ -117,6 +120,26 @@ class _Server {
         return (status: 200, body: ok(dutyJson())); // POD opens only on duty
       case '/api/v1/me/locations':
         return (status: 200, body: ok({'accepted': 0, 'dropped': 0}));
+      case '/api/v1/me/drs' when myRun:
+        return (
+          status: 200,
+          body: ok([
+            {'deliveryUserId': 'user-1', 'deliveryBranchId': 'branch-1', 'runDate': '2026-12-01'},
+          ]),
+        );
+      case '/api/v1/shipment-movement/drs/detail':
+        return (
+          status: 200,
+          body: ok({
+            'shipments': [
+              {'shipmentId': 's1', 'shipmentNumber': 'BK-1', 'trackingNumber': 'AWB1', 'status': 'OUT_FOR_DELIVERY'},
+            ],
+          }),
+        );
+      case '/api/v1/shipments/track/BK-1':
+        return (status: 404, body: errorBody('Not found'));
+      case '/api/v1/shipments' when roles.contains('DELIVERY_PERSON'):
+        return (status: 403, body: errorBody('Forbidden'));
       case '/api/v1/me/drs':
       case '/api/v1/me/thc':
         return (status: 200, body: ok(<Object>[]));
@@ -315,7 +338,7 @@ void main() {
       final c = Completer<PodFix?>();
       final server = _Server();
       await _open(tester, server, route: '/pod', locate: () => c.future);
-      final awb = find.widgetWithText(TextField, 'AWB of the delivered shipment');
+      final awb = find.widgetWithText(TextField, 'Shipment no. of the delivered shipment');
       await tester.enterText(awb, 'AWB1');
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();
@@ -570,9 +593,21 @@ void main() {
 
   testWidgets('search by AWB from the POD screen', (tester) async {
     await _open(tester, _Server(), route: '/pod');
-    await tester.enterText(find.widgetWithText(TextField, 'AWB of the delivered shipment'), 'AWB1');
+    await tester.enterText(find.widgetWithText(TextField, 'Shipment no. of the delivered shipment'), 'AWB1');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
+    expect(find.text('Take photo'), findsOneWidget);
+    expect(find.text('BK-1'), findsNWidgets(2), reason: 'the search box and the header show the shipment number');
+    expect(find.text('AWB1'), findsNothing, reason: 'the AWB is not shown');
+  });
+
+  testWidgets('a delivery person finds the shipment by shipment no. on their own DRS run', (tester) async {
+    final server = _Server(roles: ['DELIVERY_PERSON'])..myRun = true;
+    await _open(tester, server, route: '/pod');
+    await tester.enterText(find.widgetWithText(TextField, 'Shipment no. of the delivered shipment'), 'BK-1');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+
     expect(find.text('Take photo'), findsOneWidget);
   });
 

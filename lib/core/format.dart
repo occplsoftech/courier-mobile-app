@@ -37,3 +37,10 @@ String? jStr(Object? v) => v is String && v.isNotEmpty ? v : null;
 Map<String, dynamic> jMap(Object? v) => v is Map<String, dynamic> ? v : const {};
 
 List<Map<String, dynamic>> jList(Object? v) => v is List ? v.whereType<Map<String, dynamic>>().toList() : const [];
+
+/// The number staff see for a shipment: its shipment number. The AWB (tracking number) stays inside barcodes and
+/// server calls; it is shown only for an old shipment that has no shipment number.
+String shipmentNo(String? shipmentNumber, String trackingNumber) {
+  final n = shipmentNumber?.trim() ?? '';
+  return n.isNotEmpty ? n : trackingNumber;
+}

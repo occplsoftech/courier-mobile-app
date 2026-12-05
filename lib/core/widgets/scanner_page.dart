@@ -21,7 +21,7 @@ class ScanFeedback {
 /// The value is only an AWB candidate: callers look it up on the server and
 /// check eligibility before using it.
 class ScannerPage extends StatefulWidget {
-  const ScannerPage({super.key, this.title = 'Scan AWB', this.onCode});
+  const ScannerPage({super.key, this.title = 'Scan shipment', this.onCode});
 
   final String title;
 
@@ -39,7 +39,7 @@ class ScannerPage extends StatefulWidget {
     ),
   );
 
-  static Future<String?> scan(BuildContext context, {String title = 'Scan AWB'}) =>
+  static Future<String?> scan(BuildContext context, {String title = 'Scan shipment'}) =>
       Navigator.of(context)
           .push<String>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => ScannerPage(title: title)));
 
@@ -94,8 +94,8 @@ class _ScannerPageState extends State<ScannerPage> {
               padding: const EdgeInsets.all(24),
               child: Text(
                 error.errorCode == MobileScannerErrorCode.permissionDenied
-                    ? 'Camera permission is needed to scan. Allow it in Settings, or type the AWB instead.'
-                    : 'Camera could not start. Type the AWB instead.',
+                    ? 'Camera permission is needed to scan. Allow it in Settings, or type the shipment no. instead.'
+                    : 'Camera could not start. Type the shipment no. instead.',
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: Colors.white),
               ),
@@ -135,7 +135,7 @@ class _ScannerPageState extends State<ScannerPage> {
           right: 0,
           bottom: 40,
           child: Text(
-            'Point the camera at the AWB barcode or QR code',
+            'Point the camera at the label barcode or QR code',
             textAlign: TextAlign.center,
             style: TextStyle(color: Colors.white),
           ),

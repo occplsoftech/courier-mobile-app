@@ -100,7 +100,7 @@ void main() {
     unawaited(container.read(routerProvider).push('/receive/m1'));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.widgetWithText(TextField, 'Scan or type AWB received'), 'AWB1');
+    await tester.enterText(find.widgetWithText(TextField, 'Scan or type shipment no. received'), 'AWB1');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(find.text('1 of 2 received'), findsOneWidget);
@@ -208,6 +208,7 @@ void main() {
             'shipments': [
               {
                 'shipmentId': 's1',
+                'shipmentNumber': 'BK-1',
                 'trackingNumber': 'AWB1',
                 'status': 'OUT_FOR_DELIVERY',
                 'receiverName': 'Ravi',
@@ -229,6 +230,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('DRS-77'), findsOneWidget);
+    expect(find.text('BK-1'), findsOneWidget, reason: 'rows show the shipment number');
+    expect(find.text('AWB1'), findsNothing);
     expect(find.text('Pending (1)'), findsOneWidget);
     expect(find.text('Delivered (1)'), findsOneWidget);
     expect(find.text('Not delivered (1)'), findsOneWidget);

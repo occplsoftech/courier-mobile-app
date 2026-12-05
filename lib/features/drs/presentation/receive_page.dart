@@ -50,7 +50,7 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
       return;
     }
     setState(() => _received.add(s.trackingNumber));
-    showSuccess(context, '$awb received.');
+    showSuccess(context, '${s.number} received.');
   }
 
   Future<void> _confirm(SheetWithShipments data) async {
@@ -143,7 +143,7 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
                       controller: _scan,
                       onSubmitted: (v) => _mark(v, value),
                       decoration: scanDecoration(
-                        'Scan or type AWB received',
+                        'Scan or type shipment no. received',
                         onScan: () async {
                           final v = await ScannerPage.scan(context);
                           if (v != null && mounted) _mark(v, value);
@@ -177,7 +177,7 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
                         selected: _received.contains(s.trackingNumber),
                         onChanged: (v) =>
                             setState(() => v ? _received.add(s.trackingNumber) : _received.remove(s.trackingNumber)),
-                        title: s.trackingNumber,
+                        title: s.number,
                         color: AppColors.teal,
                         lines: [
                           Text(
