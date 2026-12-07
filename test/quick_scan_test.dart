@@ -45,6 +45,13 @@ void main() {
       expect(t.complete, isTrue);
     });
 
+    test('the package id printed on the label (shipment no.) counts when typed', () {
+      final t = tally(3);
+      expect(t.scan('PUN-26-103-002', typed: true), ScanAck.added);
+      expect(t.scan('pun-26-103-002', typed: true), ScanAck.duplicate);
+      expect(t.number, 'PUN-26-103');
+    });
+
     test('a single package counts from any code of the shipment', () {
       expect(tally(1).scan('AWB100'), ScanAck.added);
       expect(tally(1).scan('PUN-26-103'), ScanAck.added);

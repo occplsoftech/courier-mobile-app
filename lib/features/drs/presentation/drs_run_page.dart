@@ -203,7 +203,7 @@ class _RowCard extends ConsumerWidget {
               Row(
                 children: [
                   Expanded(
-                    child: Text(row.trackingNumber, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                    child: Text(row.number, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
                   ),
                   StatusBadge(row.status),
                 ],
@@ -252,7 +252,7 @@ class _RowCard extends ConsumerWidget {
                           context,
                           ref,
                           shipmentId: row.shipmentId,
-                          trackingNumber: row.trackingNumber,
+                          shipmentNo: row.number,
                         );
                         if (a != null) await onChanged();
                       },

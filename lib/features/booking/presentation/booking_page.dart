@@ -1060,7 +1060,7 @@ class _SummaryStepState extends ConsumerState<_SummaryStep> {
       title: 'Confirm booking?',
       message:
           '${d.packageCount} package(s) to ${d.destinationAreaLabel ?? d.deliveryPincode}.\n'
-          'The server calculates the final amount and generates the AWB.',
+          'The server calculates the final amount and generates the shipment number.',
       confirmLabel: 'Book',
     );
     if (!ok || !mounted || _submitting) return;

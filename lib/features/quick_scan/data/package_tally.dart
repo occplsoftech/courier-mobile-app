@@ -1,3 +1,4 @@
+import '../../../core/format.dart';
 import '../../../core/scan_code.dart';
 
 /// What one scan did to a [PackageTally].
@@ -12,6 +13,9 @@ class PackageTally {
   final String trackingNumber;
   final String shipmentNumber;
   final int quantity;
+
+  /// What the app shows: the shipment number (see [shipmentNo]).
+  String get number => shipmentNo(shipmentNumber, trackingNumber);
   final Set<int> scanned = {};
 
   bool get complete => scanned.length == quantity;
@@ -28,13 +32,15 @@ class PackageTally {
   /// [typed] also accepts the bare package number (an unreadable label).
   ScanAck scan(String raw, {bool typed = false}) {
     final value = scanCandidates(raw).first;
-    if (matchesScan(trackingNumber: trackingNumber, shipmentNumber: shipmentNumber, raw: value) &&
-        awbFromPackageId(value)?.toLowerCase() != trackingNumber.toLowerCase()) {
+    final owner = awbFromPackageId(value)?.toLowerCase();
+    // Barcodes hold `<AWB>-NNN`; the printed label shows `<shipment no>-NNN`, which staff may type.
+    final isPackage =
+        owner != null &&
+        (owner == trackingNumber.toLowerCase() || (shipmentNumber.isNotEmpty && owner == shipmentNumber.toLowerCase()));
+    if (!isPackage && matchesScan(trackingNumber: trackingNumber, shipmentNumber: shipmentNumber, raw: value)) {
       return quantity == 1 ? _add(1) : ScanAck.needsPackage;
     }
-    if (awbFromPackageId(value)?.toLowerCase() == trackingNumber.toLowerCase()) {
-      return _add(int.parse(value.substring(value.length - 3)));
-    }
+    if (isPackage) return _add(int.parse(value.substring(value.length - 3)));
     if (typed && RegExp(r'^\d{1,3}$').hasMatch(value)) return _add(int.parse(value));
     return ScanAck.wrongShipment;
   }

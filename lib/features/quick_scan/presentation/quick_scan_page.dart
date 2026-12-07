@@ -127,7 +127,7 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
         finished: t.complete,
       ),
       ScanAck.duplicate => const ScanFeedback('This package is already scanned'),
-      ScanAck.wrongShipment => ScanFeedback('$raw is not a package of ${t.trackingNumber}'),
+      ScanAck.wrongShipment => ScanFeedback('That label is not a package of ${t.number}'),
       ScanAck.needsPackage => const ScanFeedback('That is the shipment code. Scan the label on each package.'),
       ScanAck.outOfRange => ScanFeedback('This shipment has only ${t.quantity} package(s)'),
     };
@@ -360,7 +360,7 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
                   textInputAction: TextInputAction.done,
                   onSubmitted: _typed,
                   decoration: scanDecoration(
-                    t == null ? 'Scan label or enter shipment no / AWB' : 'Scan label or enter package no',
+                    t == null ? 'Scan label or enter shipment no.' : 'Scan label or enter package no',
                     busy: _loading,
                     onScan: _camera,
                   ),
@@ -465,7 +465,7 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
               d.short ? '${_mode.label} done, short' : '${_mode.label} done',
               style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800),
             ),
-            Text(_shipment!.trackingNumber, style: const TextStyle(color: Colors.white, fontSize: 16)),
+            Text(_shipment!.number, style: const TextStyle(color: Colors.white, fontSize: 16)),
             Text('${d.scanned} of ${d.quantity} packages', style: const TextStyle(color: Colors.white70)),
           ],
         ),
@@ -638,10 +638,9 @@ class _ShipmentCard extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          s.trackingNumber,
+                          s.number,
                           style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800),
                         ),
-                        Text('Shipment ${s.shipmentNumber}', style: const TextStyle(color: Colors.white70)),
                       ],
                     ),
                   ),

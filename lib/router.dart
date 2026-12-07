@@ -170,7 +170,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/pod',
-        builder: (_, state) => PodPage(shipmentId: state.uri.queryParameters['shipmentId']),
+        builder: (_, state) => PodPage(
+          shipmentId: state.uri.queryParameters['shipmentId'],
+          resume: state.uri.queryParameters['resume'] == '1',
+        ),
       ),
       GoRoute(
         path: '/quick-scan/in',

@@ -45,12 +45,12 @@ class BookingDonePage extends ConsumerWidget {
                       style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white),
                     ),
                     const SizedBox(height: 16),
-                    const Text('AWB NUMBER', style: TextStyle(color: Colors.white70, fontSize: 12, letterSpacing: 1)),
+                    const Text('SHIPMENT NO', style: TextStyle(color: Colors.white70, fontSize: 12, letterSpacing: 1)),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         SelectableText(
-                          value.shipment.trackingNumber,
+                          value.shipment.number,
                           style: const TextStyle(
                             fontSize: 28,
                             fontWeight: FontWeight.w800,
@@ -59,16 +59,15 @@ class BookingDonePage extends ConsumerWidget {
                           ),
                         ),
                         IconButton(
-                          tooltip: 'Copy AWB',
+                          tooltip: 'Copy shipment no.',
                           icon: const Icon(Icons.copy, color: Colors.white),
                           onPressed: () async {
-                            await Clipboard.setData(ClipboardData(text: value.shipment.trackingNumber));
-                            if (context.mounted) showSuccess(context, 'AWB copied');
+                            await Clipboard.setData(ClipboardData(text: value.shipment.number));
+                            if (context.mounted) showSuccess(context, 'Shipment no. copied');
                           },
                         ),
                       ],
                     ),
-                    Text('Shipment ${value.shipment.shipmentNumber}', style: const TextStyle(color: Colors.white70)),
                     if (value.charges?.netAmount != null) ...[
                       const SizedBox(height: 14),
                       Container(
@@ -104,8 +103,8 @@ class BookingDonePage extends ConsumerWidget {
                     AppColors.purple,
                     () => openDocument(
                       context,
-                      title: 'Labels ${value.shipment.trackingNumber}',
-                      fileName: 'label-${value.shipment.trackingNumber}.pdf',
+                      title: 'Labels ${value.shipment.number}',
+                      fileName: 'label-${value.shipment.number}.pdf',
                       build: () => ref.read(documentServiceProvider).label(shipmentId),
                     ),
                   ),
@@ -119,7 +118,7 @@ class BookingDonePage extends ConsumerWidget {
                     'Track shipment',
                     Icons.location_searching,
                     AppColors.cyan,
-                    () => context.push('/track?awb=${Uri.encodeQueryComponent(value.shipment.trackingNumber)}'),
+                    () => context.push('/track?awb=${Uri.encodeQueryComponent(value.shipment.number)}'),
                   ),
                   _Action(
                     'Book another',

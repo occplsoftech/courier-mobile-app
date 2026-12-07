@@ -116,7 +116,7 @@ class DocumentService {
       LabelData(
         companyName: _ref.read(sessionProvider)?.companyName ?? 'Courier',
         trackingNumber: s.trackingNumber,
-        shipmentNumber: s.shipmentNumber,
+        shipmentNumber: s.number,
         packages: s.n('numberOfPackages')?.toInt() ?? 1,
         bookingDate: s.t('bookingDate'),
         fromLabel: branches[s.bookingBranchId]?.label ?? s.s('fromCity'),
@@ -185,7 +185,7 @@ class DocumentService {
     return buildShipmentCopy(
       ShipmentCopyData(
         letterhead: results[3]! as Letterhead,
-        shipmentNumber: s.shipmentNumber,
+        shipmentNumber: s.number,
         trackingNumber: s.trackingNumber,
         packages: s.n('numberOfPackages')?.toInt() ?? 1,
         bookingDate: s.t('bookingDate'),
@@ -259,7 +259,7 @@ class DocumentService {
       rows: [
         for (final s in shipments)
           SheetRow(
-            shipmentNumber: s.shipmentNumber,
+            shipmentNumber: s.number,
             trackingNumber: s.trackingNumber,
             consignor: s.senderName,
             consignee: s.receiverName,
@@ -296,7 +296,7 @@ class DocumentService {
       rows: [
         for (final r in detail.rows)
           DrsDocRow(
-            shipmentNumber: r.shipmentNumber ?? '',
+            shipmentNumber: r.number,
             trackingNumber: r.trackingNumber,
             receiver: r.receiverName,
             contact: r.receiverContact,
@@ -322,7 +322,7 @@ class DocumentService {
       theme: await _pdfTheme(),
       letterhead: await _letterhead(),
       trackingNumber: s.trackingNumber,
-      shipmentNumber: s.shipmentNumber,
+      shipmentNumber: s.number,
       status: s.status,
       receiverName: run?.receiverName ?? s.s('receiverName'),
       receiverAddress: s.s('receiverAddress'),

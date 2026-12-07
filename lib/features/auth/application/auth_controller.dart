@@ -37,6 +37,12 @@ class AuthSignedIn extends AuthState {
   final Session session;
 }
 
+/// Waits between automatic retries when a saved session cannot be renewed at app start (no connection yet, server
+/// busy). Overridden in tests.
+final restoreRetryDelaysProvider = Provider<List<Duration>>(
+  (ref) => const [Duration(seconds: 1), Duration(seconds: 3)],
+);
+
 final authControllerProvider = NotifierProvider<AuthController, AuthState>(AuthController.new);
 
 /// Convenience: the signed-in session, or null.
@@ -70,14 +76,27 @@ class AuthController extends Notifier<AuthState> implements TokenSource {
       state = const AuthSignedOut();
       return;
     }
-    try {
-      await _adopt(await _repo.refresh(saved));
-    } on ApiException catch (e) {
-      if (_isRejected(e)) {
-        await _store.clearRefreshToken();
-        state = const AuthSignedOut(expired: true);
-      } else {
-        state = AuthRestoreFailed(e);
+    // The app often starts again right after Android closed it (e.g. while the camera was open), when the phone's
+    // connection is still waking up: a short outage retries by itself instead of showing an error.
+    final delays = ref.read(restoreRetryDelaysProvider);
+    for (var attempt = 0; ; attempt++) {
+      try {
+        await _adopt(await _repo.refresh(saved));
+        return;
+      } on ApiException catch (e) {
+        if (_isRejected(e)) {
+          await _store.clearRefreshToken();
+          state = const AuthSignedOut(expired: true);
+          return;
+        }
+        // A timeout is not retried: the server may have used the token already.
+        final transient = e.kind == ApiErrorKind.network || e.kind == ApiErrorKind.server;
+        if (!transient || attempt >= delays.length) {
+          state = AuthRestoreFailed(e);
+          return;
+        }
+        await Future<void>.delayed(delays[attempt]);
+        if (!ref.mounted || state is! AuthRestoring) return;
       }
     }
   }
@@ -136,6 +155,9 @@ class AuthController extends Notifier<AuthState> implements TokenSource {
     if (session == null) return null;
     try {
       final fresh = await _repo.refresh(session.refreshToken);
+      // Signed out (or signed in as someone else) while the refresh was in flight:
+      // keep that, never bring the old session back.
+      if (!identical(_session, session)) return null;
       await _adopt(fresh);
       return fresh;
     } on ApiException catch (e) {
@@ -152,6 +174,10 @@ class AuthController extends Notifier<AuthState> implements TokenSource {
     state = AuthSignedIn(session);
   }
 
+  /// The server refused the refresh token itself, so the session is over. A conflict (409, e.g. two renewals at
+  /// once), a server error or no connection is not a refusal: the saved token is kept and the person is not signed out.
   static bool _isRejected(ApiException e) =>
-      e.kind == ApiErrorKind.unauthorized || e.kind == ApiErrorKind.validation || e.kind == ApiErrorKind.forbidden;
+      e.kind == ApiErrorKind.unauthorized ||
+      e.kind == ApiErrorKind.forbidden ||
+      (e.kind == ApiErrorKind.validation && (e.statusCode == 400 || e.statusCode == 422));
 }

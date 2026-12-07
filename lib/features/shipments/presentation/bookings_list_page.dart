@@ -125,7 +125,7 @@ class _BookingsListPageState extends ConsumerState<BookingsListPage> {
                 onChanged: _onSearchChanged,
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
-                  hintText: 'Search AWB, shipment no., name or phone',
+                  hintText: 'Search shipment no., name or phone',
                   prefixIcon: const Icon(Icons.search),
                   suffixIcon: IconButton(tooltip: 'Scan', icon: const Icon(Icons.qr_code_scanner), onPressed: _scan),
                 ),
@@ -213,10 +213,7 @@ class ShipmentTile extends StatelessWidget {
                       Row(
                         children: [
                           Expanded(
-                            child: Text(
-                              s.trackingNumber,
-                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
-                            ),
+                            child: Text(s.number, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
                           ),
                           StatusBadge(s.status),
                           ?trailing,

@@ -166,7 +166,7 @@ class LoadingSheetDetailPage extends ConsumerWidget {
     final last = value.shipments.length == 1;
     final ok = await confirmAction(
       context,
-      title: 'Remove ${s.trackingNumber}?',
+      title: 'Remove ${s.number}?',
       message: last
           ? 'This is the last shipment on the sheet. It goes back to the waiting list.'
           : 'The shipment goes back to the waiting list.',
@@ -175,7 +175,7 @@ class LoadingSheetDetailPage extends ConsumerWidget {
     if (!ok) return;
     try {
       await ref.read(loadingSheetRepositoryProvider).removeShipment(value.sheet.id, s.id);
-      if (context.mounted) showSuccess(context, '${s.trackingNumber} removed.');
+      if (context.mounted) showSuccess(context, '${s.number} removed.');
     } on ApiException catch (e) {
       if (context.mounted) showFailure(context, e);
     }

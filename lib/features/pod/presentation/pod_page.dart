@@ -1,19 +1,22 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../core/format.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/scan_code.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/scanner_page.dart';
 import '../../../core/widgets/signature_pad.dart';
 import '../../../core/widgets/result_animation.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
+import '../../drs/data/drs_repository.dart';
+import '../../drs/data/my_work_repository.dart';
 import '../../drs/presentation/drs_widgets.dart';
 import '../../masters/data/masters.dart';
 import '../../shipments/data/shipment_models.dart';
@@ -23,13 +26,17 @@ import 'failed_delivery.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
 import '../data/pod_capture.dart';
+import '../data/pod_draft.dart';
 import 'proof_photos_section.dart';
 
 /// POD: find the shipment, upload proof, then close the delivery on the server.
 class PodPage extends ConsumerStatefulWidget {
-  const PodPage({super.key, this.shipmentId});
+  const PodPage({super.key, this.shipmentId, this.resume = false});
 
   final String? shipmentId;
+
+  /// Android closed the app while the camera was open: restore the saved draft and the photo.
+  final bool resume;
 
   @override
   ConsumerState<PodPage> createState() => _PodPageState();
@@ -79,7 +86,10 @@ class _PodPageState extends ConsumerState<PodPage> {
       stamp: ref.read(podStampRunnerProvider),
     )..addListener(_onCamera);
     if (widget.shipmentId != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _load(byId: widget.shipmentId));
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        await _load(byId: widget.shipmentId);
+        if (widget.resume) await _resume();
+      });
     }
   }
 
@@ -96,6 +106,27 @@ class _PodPageState extends ConsumerState<PodPage> {
     _remarks.dispose();
     _signature.dispose();
     super.dispose();
+  }
+
+  /// A typed shipment number, AWB or scanned label. A delivery person may not search shipments and the server's
+  /// track lookup knows AWBs only, so a shipment number is also looked for on their own DRS runs.
+  Future<ShipmentDetail> _byNumber(String raw) async {
+    final repo = ref.read(shipmentRepositoryProvider);
+    try {
+      return await repo.byAwb(raw);
+    } on ApiException catch (e) {
+      if (e.kind != ApiErrorKind.notFound || !(ref.read(sessionProvider)?.isDeliveryPerson ?? false)) rethrow;
+      final drs = ref.read(drsRepositoryProvider);
+      for (final run in await ref.read(myWorkRepositoryProvider).runs(DateTime.now())) {
+        final hit = (await drs.runDetail(run)).rows
+            .where(
+              (r) => matchesScan(trackingNumber: r.trackingNumber, shipmentNumber: r.shipmentNumber ?? '', raw: raw),
+            )
+            .firstOrNull;
+        if (hit != null) return repo.byId(hit.shipmentId);
+      }
+      rethrow;
+    }
   }
 
   Future<void> _load({String? byId, String? awb}) async {
@@ -117,11 +148,11 @@ class _PodPageState extends ConsumerState<PodPage> {
     if (ref.read(sessionProvider)?.isDeliveryPerson ?? false) unawaited(_camera.warmUp());
     try {
       final repo = ref.read(shipmentRepositoryProvider);
-      final s = byId != null ? await repo.byId(byId) : await repo.byAwb(awb!);
+      final s = byId != null ? await repo.byId(byId) : await _byNumber(awb!);
       if (s.status != 'OUT_FOR_DELIVERY') {
         throw ApiException(
           ApiErrorKind.validation,
-          '${s.trackingNumber} is ${statusStyle(s.status).label.toLowerCase()}. '
+          '${s.number} is ${statusStyle(s.status).label.toLowerCase()}. '
           'POD is only for shipments out for delivery.',
         );
       }
@@ -129,12 +160,14 @@ class _PodPageState extends ConsumerState<PodPage> {
       final pod = await ref.read(podRepositoryProvider).latest(s.id);
       if (!mounted) return;
       _receiver.text = s.s('receiverName') ?? '';
+      // A scanned label holds the AWB package id: show the shipment number instead.
+      if (awb != null) _awb.text = s.number;
       setState(() {
         _shipment = s;
         _pod = pod;
         _proof = ProofPhotosController(
           shipmentId: s.id,
-          trackingNumber: s.trackingNumber,
+          trackingNumber: s.number,
           camera: _camera,
           repo: ref.read(podRepositoryProvider),
         );
@@ -153,10 +186,107 @@ class _PodPageState extends ConsumerState<PodPage> {
     }
   }
 
+  /// The picker, wrapped so that the page's state is saved while the camera is open (Android may close the app).
+  /// Read before any await.
+  Future<Uint8List?> Function(ImageSource) _picker(PodPhotoTarget target) {
+    final pick = ref.read(podImagePickerProvider);
+    final drafts = ref.read(podDraftStoreProvider);
+    final userId = ref.read(sessionProvider)?.userId;
+    return (source) async {
+      final s = _shipment;
+      if (s != null && userId != null) {
+        try {
+          await drafts.save(
+            PodDraft(
+              userId: userId,
+              shipmentId: s.id,
+              target: target,
+              gallery: source != ImageSource.camera,
+              receiver: _receiver.text,
+              remarks: _remarks.text,
+              savedAt: DateTime.now(),
+            ),
+          );
+        } catch (_) {
+          // Without a draft the photo is only lost if Android closes the app; still take it.
+        }
+      }
+      try {
+        return await pick(source);
+      } on PlatformException catch (e) {
+        throw ApiException(
+          ApiErrorKind.validation,
+          e.code == 'camera_access_denied' || e.code == 'photo_access_denied'
+              ? 'Camera permission is off. Allow it in Settings, then try again.'
+              : 'The camera could not be opened. Try again.',
+        );
+      } finally {
+        unawaited(drafts.clear().catchError((_) {}));
+      }
+    };
+  }
+
+  /// Restores what the page had before Android closed the app, then the photo the camera returned.
+  Future<void> _resume() async {
+    final userId = ref.read(sessionProvider)?.userId;
+    final drafts = ref.read(podDraftStoreProvider);
+    final lostPhoto = ref.read(podLostPhotoProvider);
+    PodDraft? draft;
+    try {
+      draft = userId == null ? null : await drafts.read(userId: userId);
+      await drafts.clear();
+    } catch (_) {
+      return;
+    }
+    if (!mounted || draft == null || _shipment?.id != draft.shipmentId) return;
+    if (draft.receiver.trim().isNotEmpty) _receiver.text = draft.receiver;
+    _remarks.text = draft.remarks;
+    Uint8List? bytes;
+    try {
+      bytes = await lostPhoto();
+    } catch (_) {
+      bytes = null;
+    }
+    if (!mounted) return;
+    if (bytes == null) {
+      showFailure(
+        context,
+        const ApiException(
+          ApiErrorKind.validation,
+          'The app was closed while the camera was open. Take the photo again.',
+        ),
+      );
+      return;
+    }
+    final photo = bytes;
+    final source = draft.gallery ? ImageSource.gallery : ImageSource.camera;
+    if (draft.target == PodPhotoTarget.proof) {
+      await _proof?.add(source, (_) async => photo);
+    } else {
+      await _usePhoto(photo, source);
+    }
+  }
+
   Future<void> _pick(ImageSource source) async {
     if (_capturing != null) return;
-    final bytes = await ref.read(podImagePickerProvider)(source);
+    final Uint8List? bytes;
+    try {
+      bytes = await _picker(PodPhotoTarget.pod)(source);
+    } catch (e) {
+      if (mounted) {
+        showFailure(
+          context,
+          e is ApiException ? e : const ApiException(ApiErrorKind.validation, 'Photo could not be read. Try again.'),
+        );
+      }
+      return;
+    }
     if (bytes == null || !mounted) return;
+    await _usePhoto(bytes, source);
+  }
+
+  /// Camera photos get the location stamp; gallery photos are used as picked.
+  Future<void> _usePhoto(Uint8List bytes, ImageSource source) async {
     if (source != ImageSource.camera) {
       setState(() {
         _photo = bytes;
@@ -169,7 +299,7 @@ class _PodPageState extends ConsumerState<PodPage> {
     // The page moved on to another shipment (or none) while this capture ran: drop it.
     bool stale() => seq != _loadSeq || _shipment?.id != shipment?.id;
     try {
-      final shot = await _camera.capture(bytes, trackingNumber: shipment?.trackingNumber ?? '', isStale: stale);
+      final shot = await _camera.capture(bytes, trackingNumber: shipment?.number ?? '', isStale: stale);
       if (shot == null || !mounted) return;
       setState(() {
         _photo = shot.jpeg;
@@ -269,8 +399,7 @@ class _PodPageState extends ConsumerState<PodPage> {
     final ok = await confirmAction(
       context,
       title: 'Complete delivery?',
-      message:
-          '${s.trackingNumber} delivered to ${_receiver.text.trim()}.$installation The server confirms the status.',
+      message: '${s.number} delivered to ${_receiver.text.trim()}.$installation The server confirms the status.',
       confirmLabel: 'Complete',
     );
     if (!ok || !mounted) return;
@@ -304,7 +433,7 @@ class _PodPageState extends ConsumerState<PodPage> {
   Future<void> _cannotDeliver() async {
     final s = _shipment;
     if (s == null) return;
-    final attempt = await recordFailedDelivery(context, ref, shipmentId: s.id, trackingNumber: s.trackingNumber);
+    final attempt = await recordFailedDelivery(context, ref, shipmentId: s.id, shipmentNo: s.number);
     if (attempt == null || !mounted) return;
     // The shipment is no longer out for delivery: nothing left to do here.
     if (widget.shipmentId != null && context.canPop()) {
@@ -341,7 +470,7 @@ class _PodPageState extends ConsumerState<PodPage> {
                 textCapitalization: TextCapitalization.characters,
                 onSubmitted: (v) => v.trim().isEmpty ? null : _load(awb: v.trim()),
                 decoration: InputDecoration(
-                  hintText: 'AWB of the delivered shipment',
+                  hintText: 'Shipment no. of the delivered shipment',
                   prefixIcon: const Icon(Icons.search),
                   suffixIcon: IconButton(
                     tooltip: 'Scan',
@@ -375,7 +504,7 @@ class _PodPageState extends ConsumerState<PodPage> {
                 height: 260,
                 child: EmptyView(
                   icon: Icons.photo_camera_outlined,
-                  message: 'Find the shipment by AWB or scan its label.',
+                  message: 'Find the shipment by shipment no. or scan its label.',
                 ),
               )
             else
@@ -404,7 +533,7 @@ class _PodPageState extends ConsumerState<PodPage> {
               Row(
                 children: [
                   Expanded(
-                    child: Text(s.trackingNumber, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                    child: Text(s.number, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                   ),
                   StatusBadge(s.status),
                 ],
@@ -530,7 +659,12 @@ class _PodPageState extends ConsumerState<PodPage> {
           TextButton(onPressed: () => setState(() => _replacing = false), child: const Text('Keep the existing POD')),
       ],
       if (s.status == 'OUT_FOR_DELIVERY' && _proof != null)
-        ProofPhotosSection(key: ValueKey(_proof), controller: _proof!, cameraOnly: cameraOnly),
+        ProofPhotosSection(
+          key: ValueKey(_proof),
+          controller: _proof!,
+          cameraOnly: cameraOnly,
+          pick: _picker(PodPhotoTarget.proof),
+        ),
       if (podReady) ...[
         const SizedBox(height: 12),
         TextField(
@@ -653,7 +787,7 @@ class _DoneView extends StatelessWidget {
           ),
           const SizedBox(height: 26),
           Text(
-            shipment.trackingNumber,
+            shipment.number,
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
           ),

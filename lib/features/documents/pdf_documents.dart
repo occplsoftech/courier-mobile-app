@@ -177,7 +177,7 @@ String packageId(String awb, int n) => '$awb-${n.toString().padLeft(3, '0')}';
 
 /// One 4×6 inch label per package.
 Future<Uint8List> buildLabels(LabelData d, pw.ThemeData theme) {
-  final doc = pw.Document(theme: theme, title: 'Label ${d.trackingNumber}');
+  final doc = pw.Document(theme: theme, title: 'Label ${d.shipmentNumber}');
   final count = d.packages < 1 ? 1 : d.packages;
   for (var n = 1; n <= count; n++) {
     final pkg = packageId(d.trackingNumber, n);
@@ -208,8 +208,9 @@ Future<Uint8List> buildLabels(LabelData d, pw.ThemeData theme) {
                 child: pw.BarcodeWidget(barcode: pw.Barcode.code128(), data: pkg, height: 60, drawText: false),
               ),
               pw.Center(
+                // The barcode holds the AWB package id (what scanners read); the print shows the shipment number.
                 child: pw.Text(
-                  pkg,
+                  packageId(d.shipmentNumber, n),
                   style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, letterSpacing: 1),
                 ),
               ),
@@ -222,9 +223,8 @@ Future<Uint8List> buildLabels(LabelData d, pw.ThemeData theme) {
                       child: pw.Column(
                         crossAxisAlignment: pw.CrossAxisAlignment.start,
                         children: [
-                          pw.Text('AWB', style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700)),
-                          pw.Text(d.trackingNumber, style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
-                          pw.Text('Shipment ${d.shipmentNumber}', style: const pw.TextStyle(fontSize: 8)),
+                          pw.Text('SHIPMENT NO', style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700)),
+                          pw.Text(d.shipmentNumber, style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
                           pw.SizedBox(height: 6),
                           pw.Text(
                             'Package $n of $count',
@@ -340,19 +340,7 @@ Future<Uint8List> buildSheet({
   final totalPkg = rows.fold<int>(0, (s, r) => s + (r.packages ?? 0));
   final totalKg = rows.fold<num>(0, (s, r) => s + (r.weight ?? 0));
   final totalToPay = rows.fold<num>(0, (s, r) => s + (r.toPayAmount ?? 0));
-  const headers = [
-    'SR',
-    'SHIPMENT NO',
-    'AWB',
-    'CONSIGNOR',
-    'CONSIGNEE',
-    'FROM',
-    'TO',
-    'BOOKED',
-    'QTY',
-    'WEIGHT',
-    'TO PAY',
-  ];
+  const headers = ['SR', 'SHIPMENT NO', 'CONSIGNOR', 'CONSIGNEE', 'FROM', 'TO', 'BOOKED', 'QTY', 'WEIGHT', 'TO PAY'];
 
   doc.addPage(
     pw.MultiPage(
@@ -378,7 +366,6 @@ Future<Uint8List> buildSheet({
               [
                 '${i + 1}',
                 rows[i].shipmentNumber,
-                rows[i].trackingNumber,
                 rows[i].consignor ?? '',
                 rows[i].consignee ?? '',
                 rows[i].fromCity ?? '',
@@ -388,16 +375,16 @@ Future<Uint8List> buildSheet({
                 _kg(rows[i].weight),
                 _m(rows[i].toPayAmount),
               ],
-            ['', '', '', '', '', '', '', 'TOTAL', '$totalPkg', _kg(totalKg), totalToPay == 0 ? '' : _m(totalToPay)],
+            ['', '', '', '', '', '', 'TOTAL', '$totalPkg', _kg(totalKg), totalToPay == 0 ? '' : _m(totalToPay)],
           ],
           headerStyle: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
           cellStyle: const pw.TextStyle(fontSize: 8),
           headerDecoration: const pw.BoxDecoration(color: PdfColors.grey300),
           cellAlignments: {
             0: pw.Alignment.center,
+            7: pw.Alignment.centerRight,
             8: pw.Alignment.centerRight,
             9: pw.Alignment.centerRight,
-            10: pw.Alignment.centerRight,
           },
           border: pw.TableBorder.all(width: 0.5),
         ),
@@ -462,7 +449,6 @@ Future<Uint8List> buildDrs({
           headers: const [
             'SR',
             'SHIPMENT NO',
-            'AWB',
             'RECEIVER',
             'CONTACT',
             'ADDRESS',
@@ -476,7 +462,6 @@ Future<Uint8List> buildDrs({
               [
                 '${i + 1}',
                 rows[i].shipmentNumber,
-                rows[i].trackingNumber,
                 rows[i].receiver ?? '',
                 rows[i].contact ?? '',
                 rows[i].address ?? '',
@@ -491,11 +476,11 @@ Future<Uint8List> buildDrs({
           cellHeight: 30,
           headerDecoration: const pw.BoxDecoration(color: PdfColors.grey300),
           columnWidths: {
-            5: const pw.FlexColumnWidth(2.2),
-            8: const pw.FixedColumnWidth(80),
-            9: const pw.FixedColumnWidth(60),
+            4: const pw.FlexColumnWidth(2.2),
+            7: const pw.FixedColumnWidth(80),
+            8: const pw.FixedColumnWidth(60),
           },
-          cellAlignments: {0: pw.Alignment.center, 7: pw.Alignment.centerRight},
+          cellAlignments: {0: pw.Alignment.center, 6: pw.Alignment.centerRight},
           border: pw.TableBorder.all(width: 0.5),
         ),
         _signatures(['Delivery partner', 'Branch manager']),
@@ -522,16 +507,15 @@ Future<Uint8List> buildPod({
   Uint8List? photo,
   Uint8List? signature,
 }) {
-  final doc = pw.Document(theme: theme, title: 'POD $trackingNumber');
+  final doc = pw.Document(theme: theme, title: 'POD $shipmentNumber');
   doc.addPage(
     pw.Page(
       pageFormat: PdfPageFormat.a4.copyWith(marginLeft: 28, marginRight: 28, marginTop: 28, marginBottom: 28),
       build: (c) => pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.stretch,
         children: [
-          _letterhead(letterhead, 'PROOF OF DELIVERY', trackingNumber),
+          _letterhead(letterhead, 'PROOF OF DELIVERY', shipmentNumber),
           _meta([
-            ('Shipment', shipmentNumber),
             ('Status', status.replaceAll('_', ' ')),
             ('Delivered', _dt(deliveredAt)),
             ('Received by', receiverName ?? '—'),
@@ -875,7 +859,7 @@ Future<Uint8List> buildShipmentCopy(ShipmentCopyData d, pw.ThemeData theme) {
                 child: pw.Column(
                   children: [
                     pw.BarcodeWidget(barcode: pw.Barcode.qrCode(), data: d.trackingNumber, width: 32, height: 32),
-                    pw.Text(d.trackingNumber, maxLines: 1, style: const pw.TextStyle(fontSize: 5.5)),
+                    pw.Text(d.shipmentNumber, maxLines: 1, style: const pw.TextStyle(fontSize: 5.5)),
                   ],
                 ),
               ),
