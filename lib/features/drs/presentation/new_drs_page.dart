@@ -378,7 +378,13 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
                                   [s.receiverName, s.receiverContact].nonNulls.join(' · '),
                                   style: const TextStyle(fontWeight: FontWeight.w600),
                                 ),
-                                if (collectLabel(s.paymentModeId, s.netAmount, modes) case final c?)
+                                if (collectLabel(
+                                      s.paymentModeId,
+                                      netAmount: s.netAmount,
+                                      codAmount: s.codAmount,
+                                      modes: modes,
+                                    )
+                                    case final c?)
                                   Padding(
                                     padding: const EdgeInsets.only(top: 2),
                                     child: Text(

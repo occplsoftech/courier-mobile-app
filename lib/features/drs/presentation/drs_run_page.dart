@@ -9,7 +9,6 @@ import '../../../core/widgets/status_badge.dart';
 import '../../../core/auth/permissions.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../masters/data/masters.dart';
-import '../../thc/data/thc_repository.dart';
 import '../data/drs_repository.dart';
 import '../../pod/presentation/failed_delivery.dart';
 import 'drs_widgets.dart';
@@ -17,15 +16,25 @@ import '../../documents/document_page.dart';
 import '../../documents/document_service.dart';
 import '../../../core/widgets/ui.dart';
 
-typedef DrsRunKey = ({String user, String branch, String date});
+/// The run as the route names it; who took it out is one of [user], [coLoader] and [vendor].
+typedef DrsRunKey = ({String? user, String? coLoader, String? vendor, String branch, String date, String? drs});
+
+extension on DrsRunKey {
+  DrsRun run({String? drsNumber}) => DrsRun(
+    deliveryUserId: user,
+    coLoaderId: coLoader,
+    vendorBranchId: vendor,
+    deliveryBranchId: branch,
+    runDate: DateTime.parse(date),
+    drsNumber: drs ?? drsNumber,
+  );
+}
 
 final drsRunDetailProvider = FutureProvider.autoDispose.family<({String? drsNumber, List<DrsRow> rows}), DrsRunKey>(
-  (ref, k) => ref
-      .watch(drsRepositoryProvider)
-      .runDetail(DrsRun(deliveryUserId: k.user, deliveryBranchId: k.branch, runDate: DateTime.parse(k.date))),
+  (ref, k) => ref.watch(drsRepositoryProvider).runDetail(k.run()),
 );
 
-/// One delivery partner's run for one day: every shipment with its server status.
+/// One DRS: every shipment with its server status.
 class DrsRunPage extends ConsumerWidget {
   const DrsRunPage({super.key, required this.runKey});
 
@@ -42,8 +51,7 @@ class DrsRunPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final detail = ref.watch(drsRunDetailProvider(runKey));
     final modes = ref.watch(paymentModesProvider).value ?? const <Option>[];
-    final users = ref.watch(staffUsersProvider).value ?? const <StaffUser>[];
-    final partner = users.where((u) => u.id == runKey.user).firstOrNull;
+    final partner = watchDrsPartner(ref, runKey.run());
     final canPod = ref.watch(sessionProvider)?.can(Permissions.deliveryUpload) ?? false;
     final canFail = canRecordFailedDelivery(ref);
     Future<void> refresh() => ref.refresh(drsRunDetailProvider(runKey).future);
@@ -68,16 +76,7 @@ class DrsRunPage extends ConsumerWidget {
                 context,
                 title: detail.value?.drsNumber ?? 'DRS',
                 fileName: 'drs-${detail.value?.drsNumber ?? runKey.date}.pdf',
-                build: () => ref
-                    .read(documentServiceProvider)
-                    .drs(
-                      DrsRun(
-                        deliveryUserId: runKey.user,
-                        deliveryBranchId: runKey.branch,
-                        runDate: DateTime.parse(runKey.date),
-                        drsNumber: detail.value?.drsNumber,
-                      ),
-                    ),
+                build: () => ref.read(documentServiceProvider).drs(runKey.run(drsNumber: detail.value?.drsNumber)),
               ),
             ),
           ],
@@ -112,12 +111,9 @@ class DrsRunPage extends ConsumerWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            Text(partner.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                             Text(
-                              partner?.name ?? 'Delivery partner',
-                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
-                            ),
-                            Text(
-                              [?partner?.mobile, Fmt.date(DateTime.parse(runKey.date))].join(' · '),
+                              [?partner.phone, Fmt.date(DateTime.parse(runKey.date))].join(' · '),
                               style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
                             ),
                           ],
@@ -190,7 +186,7 @@ class _RowCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final collect = collectLabel(row.paymentModeId, row.netAmount, modes);
+    final collect = collectLabel(row.paymentModeId, netAmount: row.netAmount, codAmount: row.codAmount, modes: modes);
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(

@@ -161,7 +161,16 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/drs/run',
         builder: (_, state) {
           final q = state.uri.queryParameters;
-          return DrsRunPage(runKey: (user: q['user']!, branch: q['branch']!, date: q['date']!));
+          return DrsRunPage(
+            runKey: (
+              user: q['user'],
+              coLoader: q['coLoader'],
+              vendor: q['vendor'],
+              branch: q['branch']!,
+              date: q['date']!,
+              drs: q['drs'],
+            ),
+          );
         },
       ),
       GoRoute(

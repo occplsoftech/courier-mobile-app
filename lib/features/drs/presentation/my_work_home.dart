@@ -90,16 +90,7 @@ class _RunCard extends ConsumerWidget {
           ? (ScaffoldMessenger.of(context)
               ..hideCurrentSnackBar()
               ..showSnackBar(const SnackBar(content: Text(dutyRequiredMessage))))
-          : context.push(
-              Uri(
-                path: '/drs/run',
-                queryParameters: {
-                  'user': run.deliveryUserId,
-                  'branch': run.deliveryBranchId,
-                  'date': Fmt.apiDate(run.runDate),
-                },
-              ).toString(),
-            ),
+          : context.push(run.route),
       children: [
         Text(Fmt.date(run.runDate), style: const TextStyle(fontWeight: FontWeight.w600)),
         const SizedBox(height: 6),

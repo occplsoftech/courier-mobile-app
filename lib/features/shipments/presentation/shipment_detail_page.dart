@@ -301,6 +301,7 @@ class ShipmentViewBody extends ConsumerWidget {
                               'user': d.deliveryUserId!,
                               'branch': d.deliveryBranchId!,
                               'date': Fmt.apiDate(d.assignedAt!.toUtc()),
+                              'drs': d.drsNumber!,
                             },
                           ).toString(),
                         )

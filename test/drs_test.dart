@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:branch_ops/core/format.dart';
 import 'package:branch_ops/core/network/api_client.dart';
 import 'package:branch_ops/features/drs/data/drs_repository.dart';
+import 'package:branch_ops/features/drs/presentation/delivery_page.dart';
 import 'package:branch_ops/features/drs/presentation/drs_widgets.dart';
 import 'package:branch_ops/features/masters/data/masters.dart';
 import 'package:branch_ops/router.dart';
@@ -35,10 +37,15 @@ void main() {
       Option(id: 'cod', code: 'COD', name: 'COD', flags: {'cashOnDelivery': true, 'collectAtDelivery': true}),
       Option(id: 'topay', code: 'TOPAY', name: 'To pay', flags: {'collectAtDelivery': true}),
     ];
-    expect(collectLabel('paid', 100, modes), isNull);
-    expect(collectLabel('cod', 250, modes), 'Collect ₹250.00 (COD)');
-    expect(collectLabel('topay', 99.5, modes), 'Collect ₹99.50 (To-Pay)');
-    expect(collectLabel('unknown', 1, modes), isNull);
+    String? label(String mode, {num? net, num? cod}) =>
+        collectLabel(mode, netAmount: net, codAmount: cod, modes: modes);
+    expect(label('paid', net: 100), isNull);
+    expect(label('cod', net: 250, cod: 4999), 'Collect ₹4,999.00 (COD)', reason: 'the goods value, not our freight');
+    expect(label('cod', net: 250), 'Collect ₹250.00 (COD)', reason: 'counter COD: the freight, as the server debits');
+    expect(label('cod', net: 250, cod: 0), 'Collect ₹250.00 (COD)');
+    expect(label('topay', net: 99.5, cod: 10), 'Collect ₹99.50 (To-Pay)');
+    expect(label('unknown', net: 1), isNull);
+    expect(label('topay'), 'Collect at delivery (To-Pay): amount not available');
   });
 
   group('requests', () {
@@ -136,6 +143,7 @@ void main() {
                 'receiverName': 'Ravi',
                 'paymentModeId': 'cod',
                 'netAmount': 250,
+                'codAmount': 4999,
               },
               {
                 'id': 's2',
@@ -178,7 +186,7 @@ void main() {
     unawaited(container.read(routerProvider).push('/drs/new'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Collect ₹250.00 (COD)'), findsOneWidget);
+    expect(find.textContaining('Collect ₹4,999.00 (COD)'), findsOneWidget);
     await tester.tap(find.text('Pick delivery partner'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Partner Pat'));
@@ -216,6 +224,7 @@ void main() {
                 'receiverContact': '9123456780',
                 'paymentModeId': 'cod',
                 'netAmount': 250,
+                'codAmount': 4999,
               },
               {'shipmentId': 's2', 'trackingNumber': 'AWB2', 'status': 'DELIVERED', 'receiverName': 'Asha'},
               {'shipmentId': 's3', 'trackingNumber': 'AWB3', 'status': 'IN_SCAN', 'receiverName': 'Kiran'},
@@ -235,7 +244,7 @@ void main() {
     expect(find.text('Pending (1)'), findsOneWidget);
     expect(find.text('Delivered (1)'), findsOneWidget);
     expect(find.text('Not delivered (1)'), findsOneWidget);
-    expect(find.text('Collect ₹250.00 (COD)'), findsOneWidget);
+    expect(find.text('Collect ₹4,999.00 (COD)'), findsOneWidget);
     expect(find.text('Navigate'), findsOneWidget);
     expect(find.text('Could not deliver'), findsNothing, reason: 'needs DELIVERY_DELIVER or DELIVERY_UPLOAD');
   });
@@ -252,6 +261,112 @@ void main() {
     });
     expect(run.failedCount, 2);
     expect(DrsRun.fromJson({'deliveryUserId': 'u', 'deliveryBranchId': 'b', 'runDate': '2026-10-23'}).failedCount, 0);
+  });
+
+  testWidgets('runs list: delivery boy, vendor and co-loader runs show and open', (tester) async {
+    final day = Fmt.apiDate(DateTime.now());
+    final details = <Map<String, dynamic>>[];
+    // Null ids are left out of the reply, as courier-service does.
+    Map<String, dynamic> run(String number, Map<String, dynamic> who) => {
+      ...who,
+      'deliveryBranchId': 'branch-1',
+      'runDate': day,
+      'drsNumber': number,
+      'shipmentCount': 1,
+      'deliveredCount': 0,
+      'pendingCount': 1,
+      'failedCount': 0,
+    };
+    final container = await pumpSignedInApp(tester, permissions: _perms, (r) async {
+      return switch (r.path) {
+        '/api/v1/shipment-movement/drs' => (
+          status: 200,
+          body: ok([
+            run('DRS-1', {'deliveryUserId': 'u9'}),
+            run('DRS-2', {'vendorBranchId': 'v1'}),
+            run('DRS-3', {'coLoaderId': 'c1'}),
+          ]),
+        ),
+        '/api/v1/shipment-movement/drs/detail' => () {
+          details.add(r.queryParameters);
+          return (
+            status: 200,
+            body: ok({
+              'drsNumber': r.queryParameters['drsNumber'],
+              'shipments': [
+                {'shipmentId': 's1', 'trackingNumber': 'AWB1', 'status': 'OUT_FOR_DELIVERY', 'receiverName': 'Ravi'},
+              ],
+            }),
+          );
+        }(),
+        '/api/v1/users' => (
+          status: 200,
+          body: ok({
+            'content': [
+              {'id': 'u9', 'displayName': 'Partner Pat', 'mobile': '9000000009'},
+            ],
+          }),
+        ),
+        '/api/v1/branches/directory' => (
+          status: 200,
+          body: ok({
+            'content': [
+              {'id': 'branch-1', 'branchCode': 'KOP', 'branchName': 'Kolhapur', 'branchType': 'BRANCH'},
+              {'id': 'v1', 'branchCode': 'VEN', 'branchName': 'Shree Vendor', 'branchType': 'BRANCH'},
+            ],
+          }),
+        ),
+        '/api/v1/co-loaders' => (
+          status: 200,
+          body: ok([
+            {'id': 'c1', 'name': 'Fast Cargo', 'phone': '9000000001', 'active': false},
+          ]),
+        ),
+        '/api/v1/master/payment-modes' => (status: 200, body: _paymentModes),
+        _ => (status: 200, body: ok(null)),
+      };
+    });
+    unawaited(
+      Navigator.of(tester.element(find.byType(Scaffold).first))
+          .push(MaterialPageRoute<void>(builder: (_) => const DeliveryPage(initialTab: 1))),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Partner Pat'), findsOneWidget);
+    expect(find.textContaining('Shree Vendor (vendor)'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.textContaining('Fast Cargo (co-loader)'),
+      100,
+      scrollable: find.byType(Scrollable).last,
+    );
+
+    final router = container.read(routerProvider);
+    for (final (key, name) in [
+      ((user: 'u9', coLoader: null, vendor: null, drs: 'DRS-1'), 'Partner Pat'),
+      ((user: null, coLoader: null, vendor: 'v1', drs: 'DRS-2'), 'Shree Vendor (vendor)'),
+      ((user: null, coLoader: 'c1', vendor: null, drs: 'DRS-3'), 'Fast Cargo (co-loader)'),
+    ]) {
+      final run = DrsRun(
+        deliveryUserId: key.user,
+        coLoaderId: key.coLoader,
+        vendorBranchId: key.vendor,
+        deliveryBranchId: 'branch-1',
+        runDate: DateTime.parse(day),
+        drsNumber: key.drs,
+      );
+      router.go('/home');
+      await tester.pumpAndSettle();
+      unawaited(router.push(run.route));
+      await tester.pumpAndSettle();
+      expect(find.text(name), findsOneWidget);
+      expect(details.last, {
+        'deliveryUserId': ?key.user,
+        'coLoaderId': ?key.coLoader,
+        'deliveryBranchId': 'branch-1',
+        'runDate': day,
+        'drsNumber': key.drs,
+      });
+    }
   });
 
   testWidgets('run view: failed delivery from an out-for-delivery row, then reloads', (tester) async {

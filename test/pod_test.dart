@@ -25,6 +25,7 @@ Map<String, dynamic> _shipment({
   String status = 'OUT_FOR_DELIVERY',
   Map<String, dynamic>? undelivered,
   Map<String, dynamic>? installation,
+  Map<String, dynamic> payment = const {},
 }) => {
   'id': 's1',
   'shipmentNumber': 'BK-1',
@@ -35,6 +36,7 @@ Map<String, dynamic> _shipment({
   'receiverAddress': 'MG Road',
   'undelivered': undelivered,
   'installation': installation,
+  ...payment,
 };
 
 /// courier-service `ShipmentResponse.undelivered`: the last attempt and the count.
@@ -63,7 +65,13 @@ class _Server {
     this.roles = const ['BOOKING_OPERATOR'],
     this.deliverRefusal,
     this.installation,
+    this.payment = const {},
+    this.netAmount,
   });
+
+  /// `paymentModeId` and `codAmount` of the shipment. Its reply has no net amount: that is in `/charges`.
+  final Map<String, dynamic> payment;
+  final num? netAmount;
 
   /// courier-service `ShipmentResponse.installation`: set when the customer asked for installation.
   final Map<String, dynamic>? installation;
@@ -99,7 +107,24 @@ class _Server {
           body: ok(loginJson(permissions: ['SHIPMENT_READ', 'DELIVERY_UPLOAD', 'DELIVERY_DELIVER'], roles: roles)),
         );
       case '/api/v1/shipments/s1':
-        return (status: 200, body: ok(_shipment(status: status, undelivered: undelivered, installation: installation)));
+        return (
+          status: 200,
+          body: ok(_shipment(status: status, undelivered: undelivered, installation: installation, payment: payment)),
+        );
+      case '/api/v1/shipments/s1/charges':
+        return netAmount == null
+            ? (status: 500, body: errorBody('No'))
+            : (status: 200, body: ok({'freight': netAmount, 'netAmount': netAmount}));
+      case '/api/v1/master/payment-modes':
+        return (
+          status: 200,
+          body: ok({
+            'content': [
+              {'id': 'cod', 'code': 'COD', 'name': 'COD', 'cashOnDelivery': true, 'collectAtDelivery': true},
+              {'id': 'topay', 'code': 'TOPAY', 'name': 'To pay', 'collectAtDelivery': true},
+            ],
+          }),
+        );
       case '/api/v1/shipments/track/AWB1':
         return (status: 200, body: ok(_shipment(status: status, undelivered: undelivered)));
       case '/api/v1/shipments/s1/pod/verification':
@@ -695,6 +720,31 @@ void main() {
     expect(find.textContaining('Shop closed'), findsOneWidget);
     expect(find.textContaining('Due for return'), findsOneWidget);
   });
+
+  for (final (name, payment, net, text) in [
+    ('COD shows the goods amount', {'paymentModeId': 'cod', 'codAmount': 4999}, 250, 'Collect ₹4,999.00 (COD)'),
+    ('counter COD shows the freight', {'paymentModeId': 'cod', 'codAmount': null}, 250, 'Collect ₹250.00 (COD)'),
+    ('To-Pay shows the freight', {'paymentModeId': 'topay'}, 99.5, 'Collect ₹99.50 (To-Pay)'),
+    (
+      'freight that cannot be read is said so',
+      {'paymentModeId': 'topay'},
+      null,
+      'Collect at delivery (To-Pay): amount not available',
+    ),
+  ]) {
+    testWidgets('amount to collect on the POD screen: $name', (tester) async {
+      await _open(
+        tester,
+        _Server(payment: payment, netAmount: net),
+        route: '/pod?shipmentId=s1',
+      );
+      // Payment modes, then the charges, are read after the shipment shows.
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.text(text), findsOneWidget);
+    });
+  }
 
   group('Android closes the app while the camera is open', () {
     String draftJson({String target = 'pod', String userId = 'user-1', DateTime? savedAt}) => jsonEncode(

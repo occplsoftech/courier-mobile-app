@@ -9,8 +9,8 @@ import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../masters/data/masters.dart';
-import '../../thc/data/thc_repository.dart';
 import '../data/drs_repository.dart';
+import 'drs_widgets.dart';
 import '../../shell/branch_header.dart';
 
 final incomingSheetsProvider = FutureProvider.autoDispose<List<IncomingSheet>>((ref) {
@@ -144,8 +144,6 @@ class _RunsTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final runs = ref.watch(drsRunsProvider);
     final days = ref.watch(drsRangeDaysProvider);
-    final users = ref.watch(staffUsersProvider).value ?? const <StaffUser>[];
-    String partner(String id) => users.where((u) => u.id == id).firstOrNull?.name ?? 'Delivery partner';
     Future<void> refresh() => ref.refresh(drsRunsProvider.future);
 
     return RefreshIndicator(
@@ -179,19 +177,10 @@ class _RunsTab extends ConsumerWidget {
                     icon: Icons.delivery_dining_outlined,
                     title: r.drsNumber ?? 'DRS',
                     trailing: _Progress(done: r.deliveredCount, total: r.shipmentCount),
-                    onTap: () => context.push(
-                      Uri(
-                        path: '/drs/run',
-                        queryParameters: {
-                          'user': r.deliveryUserId,
-                          'branch': r.deliveryBranchId,
-                          'date': Fmt.apiDate(r.runDate),
-                        },
-                      ).toString(),
-                    ),
+                    onTap: () => context.push(r.route),
                     children: [
                       Text(
-                        '${partner(r.deliveryUserId)} · ${Fmt.date(r.runDate)}',
+                        '${watchDrsPartner(ref, r).name} · ${Fmt.date(r.runDate)}',
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: 6),

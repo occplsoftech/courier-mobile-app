@@ -22,6 +22,7 @@ class ShipmentSummary {
     this.flowType,
     this.receiverContact,
     this.paymentModeId,
+    this.codAmount,
   });
 
   final String id;
@@ -48,6 +49,9 @@ class ShipmentSummary {
   final String? receiverContact;
   final String? paymentModeId;
 
+  /// COD goods amount to collect for the shipper; null when none.
+  final num? codAmount;
+
   factory ShipmentSummary.fromJson(Map<String, dynamic> j) => ShipmentSummary(
     id: j['id'] as String,
     shipmentNumber: j['shipmentNumber'] as String? ?? '',
@@ -69,6 +73,7 @@ class ShipmentSummary {
     flowType: jStr(j['flowType']),
     receiverContact: jStr(j['receiverContact']),
     paymentModeId: jStr(j['paymentModeId']),
+    codAmount: jNum(j['codAmount']),
   );
 }
 
