@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'core/auth/permissions.dart';
+import 'features/attendance/presentation/attendance_page.dart';
 import 'features/auth/application/auth_controller.dart';
 import 'features/auth/data/session.dart';
 import 'features/auth/presentation/login_page.dart';
@@ -49,9 +50,9 @@ const _routePermissions = {
   '/pod': Permissions.deliveryUpload,
 };
 
-/// A delivery person's whole app: Home, their run, a shipment, and POD capture.
+/// A delivery person's whole app: Home, attendance, their run, a shipment, and POD capture.
 /// Failed-attempt recording is a sheet on the run page, not a route.
-const _deliveryPersonRoutes = ['/home', '/drs/run', '/pod'];
+const _deliveryPersonRoutes = ['/home', '/attendance', '/drs/run', '/pod'];
 
 /// Release 2: a delivery person opens a run or POD only while on duty.
 const _onDutyRoutes = ['/drs/run', '/pod'];
@@ -192,6 +193,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/quick-scan/out',
         builder: (_, _) => const QuickScanPage(mode: QuickScanMode.outScan),
       ),
+      GoRoute(path: '/attendance', builder: (_, _) => const AttendancePage()),
       GoRoute(path: '/vendor/earnings', builder: (_, _) => const VendorEarningsPage()),
       GoRoute(path: '/wallet', builder: (_, _) => const WalletPage()),
       GoRoute(path: '/wallet/recharge', builder: (_, _) => const WalletRechargePage()),

@@ -506,6 +506,37 @@ void main() {
     expect(gps.tracking, isFalse);
   });
 
+  testWidgets('endCarriesItsSessionTimeAndPlace', (t) async {
+    server.onDuty = true;
+    await pump(t);
+    await emit(t, 1);
+    server.endOffline = true;
+    await endDuty(t);
+    server.endOffline = false;
+    tick += 3600; // an hour later
+    await resume(t);
+    final body = server.requests.lastWhere((r) => r.path == '/api/v1/me/duty/end').data as Map;
+    expect(body['sessionId'], 'duty-1');
+    expect(body['latitude'], 12.97);
+    expect(DateTime.parse(body['at'] as String).isBefore(DateTime.utc(2026, 12, 2, 10, 30)), isTrue);
+    expect((await SharedPreferences.getInstance()).getString('duty.pendingEndMark.user-1'), isNull);
+  });
+
+  testWidgets('waitingEndIsStillSentWhenTheServerClosedTheSession', (t) async {
+    server.onDuty = false; // closed after 16 hours: the left-over points are refused
+    final left = QueuedPoint.at(DateTime.utc(2026, 12, 2, 10), latitude: 1, longitude: 2);
+    await pump(
+      t,
+      prefs: {
+        'duty.pendingEnd.user-1': true,
+        'duty.pendingEndMark.user-1': jsonEncode({'sessionId': 'duty-9', 'at': '2026-12-01T12:00:00.000Z'}),
+        _queueKey: jsonEncode([left.toJson()]),
+      },
+    );
+    final body = server.requests.singleWhere((r) => r.path == '/api/v1/me/duty/end').data as Map;
+    expect((body['sessionId'], body['at']), ('duty-9', '2026-12-01T12:00:00.000Z'));
+  });
+
   testWidgets('pendingEndRetriedAtAppStart', (t) async {
     server.onDuty = true;
     final c = await pump(t, prefs: {'duty.pendingEnd.user-1': true});
@@ -763,5 +794,5 @@ class _BrokenEnd extends DutyRepository {
   _BrokenEnd(super.api);
 
   @override
-  Future<Duty?> end() async => throw StateError('broken');
+  Future<Duty?> end([Map<String, dynamic>? body]) async => throw StateError('broken');
 }

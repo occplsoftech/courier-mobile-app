@@ -7,6 +7,7 @@ import '../../core/format.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/state_views.dart';
 import '../../core/widgets/ui.dart';
+import '../attendance/application/attendance_controller.dart';
 import '../auth/application/auth_controller.dart';
 import '../duty/application/duty_controller.dart';
 import '../masters/data/masters.dart';
@@ -114,6 +115,7 @@ class AppDrawer extends ConsumerWidget {
     final walletAccess = ref.watch(walletAccessProvider);
     final deliveryPerson = session?.isDeliveryPerson ?? false;
     final vendor = !deliveryPerson && ref.watch(isVendorProvider);
+    final attendance = ref.watch(attendanceControllerProvider.select((s) => s.me != null));
     final screen = MediaQuery.sizeOf(context).width;
     // On a short screen the menu needs the room; branch and wallet are in the page header too.
     final short = MediaQuery.sizeOf(context).height < 700;
@@ -175,6 +177,13 @@ class AppDrawer extends ConsumerWidget {
                                   active: location == '/home',
                                   onTap: () => go('/home', tab: true),
                                 ),
+                                if (attendance)
+                                  _Pill(
+                                    title: 'Attendance',
+                                    icon: Icons.schedule,
+                                    color: AppColors.green,
+                                    onTap: () => go('/attendance'),
+                                  ),
                                 if (vendor) ...[
                                   const _Heading('Vendor'),
                                   _Pill(

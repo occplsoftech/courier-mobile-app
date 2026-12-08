@@ -9,6 +9,7 @@ import '../../core/format.dart';
 import '../../core/network/api_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/ui.dart';
+import '../attendance/presentation/attendance_button.dart';
 import '../auth/application/auth_controller.dart';
 import '../masters/data/masters.dart';
 import '../wallet/application/wallet_state.dart';
@@ -53,7 +54,7 @@ String greeting(DateTime now, String name) {
   return first.isEmpty || first.contains('@') ? 'Good $part' : 'Good $part, $first';
 }
 
-/// Crimson top bar on the main screens: menu button, greeting, branch, wallet balance.
+/// Crimson top bar on the main screens: menu button, greeting, branch, attendance, wallet balance.
 class BranchHeader extends ConsumerWidget implements PreferredSizeWidget {
   const BranchHeader({super.key});
 
@@ -64,6 +65,7 @@ class BranchHeader extends ConsumerWidget implements PreferredSizeWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionProvider);
     final branch = (ref.watch(branchNamesProvider).value ?? const {})[session?.operatingBranchId];
+    final wallet = ref.watch(branchWalletProvider);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: DecoratedBox(
@@ -92,7 +94,19 @@ class BranchHeader extends ConsumerWidget implements PreferredSizeWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  const WalletChip(),
+                  // Large text on a small phone: these shrink, the branch name keeps some room.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.55),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        children: [
+                          AttendanceButton(compact: wallet.isLoading || wallet.value != null),
+                          const WalletChip(),
+                        ],
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
