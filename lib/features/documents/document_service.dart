@@ -81,11 +81,6 @@ class DocumentService {
     return m != null && m.flags['collectAtDelivery'] == true && m.flags['cashOnDelivery'] != true ? net : null;
   }
 
-  static num? _collect(String? modeId, num? net, List<Option> modes) {
-    final m = modes.where((x) => x.id == modeId).firstOrNull;
-    return m != null && (m.flags['collectAtDelivery'] == true || m.flags['cashOnDelivery'] == true) ? net : null;
-  }
-
   /// Receipt for one wallet ledger entry (same fields as the web receipt).
   Future<Uint8List> walletReceipt(WalletTxn t, {String? walletNumber, String? branchName}) async => buildWalletReceipt(
     theme: await _pdfTheme(),
@@ -275,22 +270,32 @@ class DocumentService {
   }
 
   Future<Uint8List> drs(DrsRun run) async {
+    final drs = _ref.read(drsRepositoryProvider);
     final results = await Future.wait<Object>([
-      _ref.read(drsRepositoryProvider).runDetail(run),
+      drs.runDetail(run),
       _branches(),
       _paymentModes(),
       _letterhead(),
-      _orEmpty(_ref.read(thcRepositoryProvider).activeUsers()),
+      if (run.deliveryUserId == null)
+        Future.value(<StaffUser>[])
+      else
+        _orEmpty(_ref.read(thcRepositoryProvider).activeUsers()),
+      if (run.coLoaderId == null) Future.value(<CoLoader>[]) else _orEmpty(drs.coLoaders()),
     ]);
     final detail = results[0] as ({String? drsNumber, List<DrsRow> rows});
     final modes = results[2] as List<Option>;
-    final partner = (results[4] as List<StaffUser>).where((u) => u.id == run.deliveryUserId).firstOrNull;
+    final branches = results[1] as Map<String, Branch>;
+    final partner = run.partner(
+      users: results[4] as List<StaffUser>,
+      branches: branches,
+      coLoaders: results[5] as List<CoLoader>,
+    );
     return buildDrs(
       theme: await _pdfTheme(),
       letterhead: results[3] as Letterhead,
       number: detail.drsNumber ?? run.drsNumber ?? 'DRS',
-      branchLabel: (results[1] as Map<String, Branch>)[run.deliveryBranchId]?.label ?? '—',
-      partner: partner == null ? '—' : [partner.name, partner.mobile].nonNulls.join(' · '),
+      branchLabel: branches[run.deliveryBranchId]?.label ?? '—',
+      partner: [partner.name, ?partner.phone].join(' · '),
       runDate: run.runDate,
       generatedBy: _user,
       rows: [
@@ -302,7 +307,11 @@ class DocumentService {
             contact: r.receiverContact,
             address: r.receiverAddress,
             payment: modes.where((m) => m.id == r.paymentModeId).firstOrNull?.name,
-            collectAmount: _collect(r.paymentModeId, r.netAmount, modes),
+            collectAmount: collectAmount(
+              modes.where((m) => m.id == r.paymentModeId).firstOrNull,
+              netAmount: r.netAmount,
+              codAmount: r.codAmount,
+            ),
           ),
       ],
     );

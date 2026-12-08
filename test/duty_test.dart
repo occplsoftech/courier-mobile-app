@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:branch_ops/core/network/api_client.dart';
 import 'package:branch_ops/features/duty/application/duty_controller.dart';
@@ -9,6 +10,7 @@ import 'package:branch_ops/features/duty/data/location_queue.dart';
 import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -659,6 +661,36 @@ void main() {
     gps.fail(const PermissionDeniedException('revoked'));
     await t.pumpAndSettle();
     expect(find.text(permissionOffWarning), findsOneWidget);
+  });
+
+  testWidgets('unexpectedLocationErrorIsShownThenClears', (t) async {
+    server.onDuty = true;
+    await pump(t);
+
+    // What Android answered when WAKE_LOCK was missing from the manifest.
+    gps.fail(
+      PlatformException(code: 'error', message: 'Neither user nor current process has android.permission.WAKE_LOCK.'),
+    );
+    await t.pumpAndSettle();
+    expect(find.text(locationFailedWarning), findsOneWidget);
+
+    gps.emit(12.97, 77.59);
+    await t.pumpAndSettle();
+    expect(find.text(locationFailedWarning), findsNothing);
+  });
+
+  test('the manifest has every permission the duty location service needs', () {
+    final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+    expect(dutyLocationSettings.foregroundNotificationConfig!.enableWakeLock, isTrue);
+    for (final p in [
+      'ACCESS_FINE_LOCATION',
+      'FOREGROUND_SERVICE',
+      'FOREGROUND_SERVICE_LOCATION',
+      'POST_NOTIFICATIONS',
+      'WAKE_LOCK',
+    ]) {
+      expect(manifest, contains('<uses-permission android:name="android.permission.$p"/>'));
+    }
   });
 
   testWidgets('restoreWithPermissionRevokedShowsWarning', (t) async {

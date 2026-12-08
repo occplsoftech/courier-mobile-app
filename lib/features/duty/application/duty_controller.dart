@@ -78,6 +78,10 @@ const locationOffWarning = 'Location is off — turn it on';
 const permissionOffWarning = 'Location permission is off — allow it in Settings';
 const notificationsOffWarning = 'Notifications are off — allow them in Settings';
 
+/// Any other location failure: the rider must know that the branch cannot see them.
+const locationFailedWarning =
+    'Your location is not being shared. Close and reopen the app; if this stays, tell your branch.';
+
 /// Points per POST /me/locations (server maximum).
 const dutyBatchSize = 100;
 
@@ -384,7 +388,8 @@ class DutyController extends Notifier<DutyState> {
       unawaited(flush());
     } catch (e) {
       if (!ref.mounted || state is! OnDuty || _positions == null) return;
-      _onStreamError(e);
+      // No fix within the limit (indoors) is normal and tried again; it is not a failure of the stream.
+      if (e is! TimeoutException) _onStreamError(e);
       _scheduleHeartbeat(dutyHeartbeatRetry);
     }
   }
@@ -396,9 +401,9 @@ class DutyController extends Notifier<DutyState> {
     final warning = switch (e) {
       LocationServiceDisabledException() => locationOffWarning,
       PermissionDeniedException() => permissionOffWarning,
-      _ => null,
+      _ => locationFailedWarning,
     };
-    if (warning != null) state = s.copyWith(warning: warning);
+    state = s.copyWith(warning: warning);
   }
 
   void _onPosition(Position p) {

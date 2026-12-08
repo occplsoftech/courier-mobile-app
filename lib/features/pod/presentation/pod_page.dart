@@ -29,6 +29,11 @@ import '../data/pod_capture.dart';
 import '../data/pod_draft.dart';
 import 'proof_photos_section.dart';
 
+/// Freight to collect for a shipment (net amount of its charges).
+final _freightProvider = FutureProvider.autoDispose.family<num?, String>(
+  (ref, id) async => (await ref.watch(shipmentRepositoryProvider).charges(id)).netAmount,
+);
+
 /// POD: find the shipment, upload proof, then close the delivery on the server.
 class PodPage extends ConsumerStatefulWidget {
   const PodPage({super.key, this.shipmentId, this.resume = false});
@@ -517,7 +522,15 @@ class _PodPageState extends ConsumerState<PodPage> {
 
   List<Widget> _shipmentSection(ShipmentDetail s) {
     final modes = ref.watch(paymentModesProvider).value ?? const <Option>[];
-    final collect = collectLabel(s.paymentModeId, s.n('netAmount'), modes);
+    // The shipment reply has the COD goods amount but not our freight: that is read only when it is what to collect.
+    String? label({num? freight, bool loading = false}) =>
+        collectLabel(s.paymentModeId, netAmount: freight, codAmount: s.n('codAmount'), modes: modes, loading: loading);
+    var collect = label();
+    if (collect != null &&
+        collectAmount(modes.where((m) => m.id == s.paymentModeId).firstOrNull, codAmount: s.n('codAmount')) == null) {
+      final freight = ref.watch(_freightProvider(s.id));
+      collect = label(freight: freight.value, loading: freight.isLoading);
+    }
     final cameraOnly = ref.watch(sessionProvider.select((x) => x?.isDeliveryPerson ?? false));
     // A delivery person's POD counts only when it was taken in the app (it carries capturedAt); the server refuses
     // the delivery otherwise.

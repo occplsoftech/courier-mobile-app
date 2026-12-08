@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/format.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_response.dart';
+import '../../masters/data/masters.dart';
 import '../../shipments/data/shipment_models.dart';
+import '../../thc/data/thc_repository.dart';
 
 /// Per-shipment result of a bulk movement call (in-scan, out-for-delivery).
 class MovementOutcome {
@@ -44,9 +46,33 @@ class BulkResult {
   );
 }
 
+/// What the receiver pays at the door, by the rule the server debits with: COD is the goods amount
+/// ([codAmount]) or, for a counter COD booked without one, our freight; To-Pay is our freight.
+/// Null when the mode collects nothing at delivery or the amount is not known.
+num? collectAmount(Option? mode, {num? netAmount, num? codAmount}) {
+  if (mode == null) return null;
+  if (mode.flags['cashOnDelivery'] == true) return (codAmount ?? 0) > 0 ? codAmount : netAmount;
+  return mode.flags['collectAtDelivery'] == true ? netAmount : null;
+}
+
+/// An outside transporter who can take a run out.
+class CoLoader {
+  const CoLoader({required this.id, required this.name, this.phone});
+
+  final String id;
+  final String name;
+  final String? phone;
+
+  factory CoLoader.fromJson(Map<String, dynamic> j) =>
+      CoLoader(id: j['id'] as String, name: j['name'] as String? ?? '', phone: jStr(j['phone']));
+}
+
+/// One DRS. Taken out by exactly one of a delivery boy, a co-loader or a vendor.
 class DrsRun {
   const DrsRun({
-    required this.deliveryUserId,
+    this.deliveryUserId,
+    this.coLoaderId,
+    this.vendorBranchId,
     required this.deliveryBranchId,
     required this.runDate,
     this.drsNumber,
@@ -56,7 +82,11 @@ class DrsRun {
     this.failedCount = 0,
   });
 
-  final String deliveryUserId;
+  final String? deliveryUserId;
+  final String? coLoaderId;
+
+  /// The vendor (Pickup-Delivery Partner branch).
+  final String? vendorBranchId;
   final String deliveryBranchId;
   final DateTime runDate;
   final String? drsNumber;
@@ -67,8 +97,41 @@ class DrsRun {
   /// Failed attempts on this run; not counted as pending.
   final int failedCount;
 
+  /// The run's own screen.
+  String get route => Uri(
+    path: '/drs/run',
+    queryParameters: {
+      'user': ?deliveryUserId,
+      'coLoader': ?coLoaderId,
+      'vendor': ?vendorBranchId,
+      'branch': deliveryBranchId,
+      'date': Fmt.apiDate(runDate),
+      'drs': ?drsNumber,
+    },
+  ).toString();
+
+  /// Name and phone of who takes the run out, from the lists the caller has loaded.
+  ({String name, String? phone}) partner({
+    List<StaffUser> users = const [],
+    Map<String, Branch> branches = const {},
+    List<CoLoader> coLoaders = const [],
+  }) {
+    if (vendorBranchId case final id?) {
+      final v = branches[id];
+      return (name: v == null ? 'Vendor' : '${v.label} (vendor)', phone: null);
+    }
+    if (coLoaderId case final id?) {
+      final c = coLoaders.where((x) => x.id == id).firstOrNull;
+      return (name: c == null ? 'Co-loader' : '${c.name} (co-loader)', phone: c?.phone);
+    }
+    final u = users.where((x) => x.id == deliveryUserId).firstOrNull;
+    return (name: u?.name ?? 'Delivery partner', phone: u?.mobile);
+  }
+
   factory DrsRun.fromJson(Map<String, dynamic> j) => DrsRun(
-    deliveryUserId: j['deliveryUserId'] as String,
+    deliveryUserId: jStr(j['deliveryUserId']),
+    coLoaderId: jStr(j['coLoaderId']),
+    vendorBranchId: jStr(j['vendorBranchId']),
     deliveryBranchId: j['deliveryBranchId'] as String,
     runDate: DateTime.parse(j['runDate'] as String),
     drsNumber: jStr(j['drsNumber']),
@@ -90,6 +153,7 @@ class DrsRow {
     this.receiverContact,
     this.paymentModeId,
     this.netAmount,
+    this.codAmount,
     this.deliveredAt,
     this.toCity,
   });
@@ -106,6 +170,9 @@ class DrsRow {
   /// What the app shows: the shipment number (see [shipmentNo]).
   String get number => shipmentNo(shipmentNumber, trackingNumber);
   final num? netAmount;
+
+  /// COD goods amount to collect for the shipper; null when none.
+  final num? codAmount;
   final DateTime? deliveredAt;
   final String? toCity;
 
@@ -119,6 +186,7 @@ class DrsRow {
     receiverContact: jStr(j['receiverContact']),
     paymentModeId: jStr(j['paymentModeId']),
     netAmount: jNum(j['netAmount']),
+    codAmount: jNum(j['codAmount']),
     deliveredAt: jTime(j['deliveredAt']),
     toCity: jStr(j['toCity']),
   );
@@ -159,6 +227,10 @@ enum DrsSource {
 }
 
 final drsRepositoryProvider = Provider<DrsRepository>((ref) => DrsRepository(ref.watch(apiClientProvider)));
+
+final coLoadersProvider = FutureProvider.autoDispose<List<CoLoader>>(
+  (ref) => ref.watch(drsRepositoryProvider).coLoaders(),
+);
 
 class DrsRepository {
   DrsRepository(this._api);
@@ -252,12 +324,19 @@ class DrsRepository {
     parse: (d) => jList(d).map(DrsRun.fromJson).toList()..sort((a, b) => b.runDate.compareTo(a.runDate)),
   );
 
+  /// Switched-off ones too: an older run may still name one.
+  Future<List<CoLoader>> coLoaders() =>
+      _api.get('/api/v1/co-loaders', query: {'all': true}, parse: (d) => jList(d).map(CoLoader.fromJson).toList());
+
   Future<({String? drsNumber, List<DrsRow> rows})> runDetail(DrsRun run) => _api.get(
     '/api/v1/shipment-movement/drs/detail',
     query: {
-      'deliveryUserId': run.deliveryUserId,
+      // The server finds a vendor's run by its DRS number, with no user and no co-loader.
+      'deliveryUserId': ?run.deliveryUserId,
+      'coLoaderId': ?run.coLoaderId,
       'deliveryBranchId': run.deliveryBranchId,
       'runDate': Fmt.apiDate(run.runDate),
+      'drsNumber': ?run.drsNumber,
     },
     parse: (d) =>
         (drsNumber: jStr(jMap(d)['drsNumber']), rows: jList(jMap(d)['shipments']).map(DrsRow.fromJson).toList()),
