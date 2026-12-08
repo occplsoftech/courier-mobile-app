@@ -130,8 +130,10 @@ void main() {
     }
 
     for (final (who, perms, out) in [('branch', _branchPerms, findsNothing), ('hub', _hubPerms, findsOneWidget)]) {
-      testWidgets('dashboard quick actions for $who staff', (t) async {
+      testWidgets('Scan button choices for $who staff', (t) async {
         await pumpSignedInApp(t, (r) async => (status: 200, body: ok(<String, dynamic>{})), permissions: perms);
+        await t.tap(find.byTooltip('Scan a parcel'));
+        await t.pumpAndSettle();
         expect(find.text('Quick In-scan'), findsOneWidget);
         expect(find.text('Quick Out Scan'), out, reason: 'the server allows out scan to hub staff only');
       });

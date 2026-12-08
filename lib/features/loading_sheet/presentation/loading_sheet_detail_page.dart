@@ -59,105 +59,117 @@ class LoadingSheetDetailPage extends ConsumerWidget {
             ),
         ],
       ),
-      body: ResponsiveBody(
-        child: switch (data) {
-          AsyncData(:final value) => RefreshIndicator(
-            onRefresh: refresh,
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(16),
-              children: [
-                HeroCard(
-                  colors: const [AppColors.purple, AppColors.indigo],
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              value.sheet.number,
-                              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white),
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
-                            child: Text(
-                              statusStyle(value.sheet.status).label,
-                              style: TextStyle(
-                                color: statusStyle(value.sheet.status).color,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12,
+      body: HeaderBand(
+        child: ResponsiveBody(
+          child: switch (data) {
+            AsyncData(:final value) => RefreshIndicator(
+              onRefresh: refresh,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(16),
+                children: [
+                  HeroCard(
+                    color: AppColors.purple,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  value.sheet.number,
+                                  style: const TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      RouteStrip(
-                        from: branches[value.sheet.bookingBranchId]?.label ?? '–',
-                        to: branches[value.sheet.deliveryBranchId]?.label ?? '–',
-                        onDark: true,
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        [
-                          'Created ${Fmt.dateTime(value.sheet.createdAt)}',
-                          if (value.sheet.dispatchedAt != null) 'Dispatched ${Fmt.dateTime(value.sheet.dispatchedAt)}',
-                        ].join('\n'),
-                        style: const TextStyle(color: Colors.white70, fontSize: 12),
-                      ),
-                      if (value.sheet.remarks != null)
-                        Text(
-                          'Remarks: ${value.sheet.remarks}',
-                          style: const TextStyle(color: Colors.white70, fontSize: 12),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+                              child: Text(
+                                statusStyle(value.sheet.status).label,
+                                style: TextStyle(
+                                  color: statusStyle(value.sheet.status).color,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                    ],
-                  ),
-                ),
-                Row(
-                  children: [
-                    TotalChip(label: 'Shipments', value: '${value.sheet.shipmentCount}', color: AppColors.indigo),
-                    TotalChip(label: 'Packages', value: '${value.sheet.totalPackages}', color: AppColors.purple),
-                    TotalChip(label: 'Weight', value: Fmt.kg(value.sheet.totalWeight), color: AppColors.teal),
-                  ],
-                ),
-                if (value.sheet.isOpen && (session?.can(Permissions.manifestDispatch) ?? false)) ...[
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: () => context.push('/thc?manifestId=${value.sheet.id}'),
-                    icon: const Icon(Icons.local_shipping_outlined),
-                    label: const Text('Finalize Manifest'),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                SectionTitle(
-                  'Shipments (${value.shipments.length})',
-                  icon: Icons.inventory_2_outlined,
-                  color: AppColors.purple,
-                ),
-                const SizedBox(height: 8),
-                for (final s in value.shipments)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: ShipmentTile(
-                      shipment: s,
-                      trailing: value.sheet.isOpen && (session?.can(Permissions.manifestCreate) ?? false)
-                          ? IconButton(
-                              tooltip: 'Remove from sheet',
-                              icon: const Icon(Icons.remove_circle_outline, color: AppColors.danger),
-                              onPressed: () => _remove(context, ref, value, s),
-                            )
-                          : null,
+                        const SizedBox(height: 16),
+                        RouteStrip(
+                          from: branches[value.sheet.bookingBranchId]?.label ?? '–',
+                          to: branches[value.sheet.deliveryBranchId]?.label ?? '–',
+                          onDark: true,
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          [
+                            'Created ${Fmt.dateTime(value.sheet.createdAt)}',
+                            if (value.sheet.dispatchedAt != null)
+                              'Dispatched ${Fmt.dateTime(value.sheet.dispatchedAt)}',
+                          ].join('\n'),
+                          style: const TextStyle(color: Colors.white, fontSize: 12),
+                        ),
+                        if (value.sheet.remarks != null)
+                          Text(
+                            'Remarks: ${value.sheet.remarks}',
+                            style: const TextStyle(color: Colors.white, fontSize: 12),
+                          ),
+                      ],
                     ),
                   ),
-              ],
+                  Row(
+                    children: [
+                      TotalChip(label: 'Shipments', value: '${value.sheet.shipmentCount}', color: AppColors.indigo),
+                      TotalChip(label: 'Packages', value: '${value.sheet.totalPackages}', color: AppColors.purple),
+                      TotalChip(label: 'Weight', value: Fmt.kg(value.sheet.totalWeight), color: AppColors.teal),
+                    ],
+                  ),
+                  if (value.sheet.isOpen && (session?.can(Permissions.manifestDispatch) ?? false)) ...[
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      onPressed: () => context.push('/thc?manifestId=${value.sheet.id}'),
+                      icon: const Icon(Icons.local_shipping_outlined),
+                      label: const Text('Finalize Manifest'),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  SectionTitle(
+                    'Shipments (${value.shipments.length})',
+                    icon: Icons.inventory_2_outlined,
+                    color: AppColors.purple,
+                  ),
+                  const SizedBox(height: 8),
+                  for (final s in value.shipments)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: ShipmentTile(
+                        shipment: s,
+                        trailing: value.sheet.isOpen && (session?.can(Permissions.manifestCreate) ?? false)
+                            ? IconButton(
+                                tooltip: 'Remove from sheet',
+                                icon: const Icon(Icons.remove_circle_outline, color: AppColors.danger),
+                                onPressed: () => _remove(context, ref, value, s),
+                              )
+                            : null,
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
-          AsyncError(:final error) => ErrorView(error: error, onRetry: refresh),
-          _ => const LoadingView(),
-        },
+            AsyncError(:final error) => ErrorView(error: error, onRetry: refresh),
+            _ => const LoadingView(),
+          },
+        ),
       ),
     );
   }

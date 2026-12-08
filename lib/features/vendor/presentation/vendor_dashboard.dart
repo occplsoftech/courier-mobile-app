@@ -31,22 +31,24 @@ class VendorDashboardPage extends ConsumerWidget {
     }
 
     return Scaffold(
-      body: ResponsiveBody(
-        child: RefreshIndicator(
-          onRefresh: refresh,
-          child: switch (data) {
-            AsyncData(:final value) => _Body(d: value),
-            AsyncError(:final error) => ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              children: [
-                SizedBox(
-                  height: 420,
-                  child: ErrorView(error: error, onRetry: refresh),
-                ),
-              ],
-            ),
-            _ => const LoadingView(message: 'Loading your figures…'),
-          },
+      body: HeaderBand(
+        child: ResponsiveBody(
+          child: RefreshIndicator(
+            onRefresh: refresh,
+            child: switch (data) {
+              AsyncData(:final value) => _Body(d: value),
+              AsyncError(:final error) => ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: [
+                  SizedBox(
+                    height: 420,
+                    child: ErrorView(error: error, onRetry: refresh),
+                  ),
+                ],
+              ),
+              _ => const LoadingView(message: 'Loading your figures…'),
+            },
+          ),
         ),
       ),
     );
@@ -70,24 +72,27 @@ class _Body extends ConsumerWidget {
         .toList();
 
     final actions = [
-      ('Pickups', Icons.inventory_2_outlined, '/pickups', AppColors.primary, true),
+      ('Pickups', Icons.inventory_2_outlined, '/pickups', AppColors.indigo, true),
       if (can(Permissions.shipmentCreate))
-        ('Book Shipment', Icons.add_box_outlined, '/bookings/new', AppColors.indigo, false),
-      if (scan.inScan) ('Quick In-scan', Icons.move_to_inbox_outlined, '/quick-scan/in', AppColors.green, false),
+        ('Book Shipment', Icons.add_box_outlined, '/bookings/new', AppColors.primary, false),
+      if (scan.inScan) ('Quick In-scan', Icons.move_to_inbox_outlined, '/quick-scan/in', AppColors.teal, false),
       if (can(Permissions.deliveryAssign)) ('Generate DRS', Icons.directions_run, '/drs/new', AppColors.orange, false),
-      if (can(Permissions.deliveryUpload)) ('Upload POD', Icons.photo_camera_outlined, '/pod', AppColors.pink, false),
+      if (can(Permissions.deliveryUpload)) ('Upload POD', Icons.photo_camera_outlined, '/pod', AppColors.green, false),
       if (can(Permissions.shipmentRead)) ('Track Shipment', Icons.search, '/track', AppColors.cyan, false),
-      ('Earnings', Icons.payments_outlined, '/vendor/earnings', AppColors.teal, false),
+      ('Earnings', Icons.payments_outlined, '/vendor/earnings', AppColors.amber, false),
       if (wallet.view) ('Wallet', Icons.account_balance_wallet_outlined, '/wallet', AppColors.purple, false),
     ];
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
       children: [
         Container(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), gradient: brandGradient),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            gradient: const LinearGradient(colors: [Color(0xFF0B7D75), AppColors.teal]),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -104,16 +109,13 @@ class _Body extends ConsumerWidget {
                   ),
                   Text(
                     DateFormat('EEE, d MMM').format(DateTime.now()),
-                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
                   ),
                 ],
               ),
               if (d.available) ...[
                 const SizedBox(height: 12),
-                const Text(
-                  'EARNED THIS MONTH',
-                  style: TextStyle(color: Colors.white70, fontSize: 11, letterSpacing: 1),
-                ),
+                const Text('EARNED THIS MONTH', style: TextStyle(color: Colors.white, fontSize: 11, letterSpacing: 1)),
                 Text(
                   Fmt.money(d.earnedThisMonth ?? 0),
                   style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800),
@@ -189,26 +191,17 @@ class _Body extends ConsumerWidget {
           ),
           const SizedBox(height: 14),
         ],
-        const Text('Quick actions', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 10),
-        LayoutBuilder(
-          builder: (context, c) => GridView.count(
-            crossAxisCount: gridColumns(c.maxWidth, count: actions.length, min: 3),
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: 1.15,
-            children: [
-              for (final (label, icon, route, color, tab) in actions)
-                QuickActionTile(
-                  label: label,
-                  icon: icon,
-                  color: color,
-                  onTap: () => tab ? context.go(route) : context.push(route),
-                ),
-            ],
-          ),
+        const GroupHeading('Quick actions'),
+        JobGrid(
+          children: [
+            for (final (label, icon, route, color, tab) in actions)
+              QuickActionTile(
+                label: label,
+                icon: icon,
+                color: color,
+                onTap: () => tab ? context.go(route) : context.push(route),
+              ),
+          ],
         ),
         if (waiting.isNotEmpty) ...[
           const SizedBox(height: 20),

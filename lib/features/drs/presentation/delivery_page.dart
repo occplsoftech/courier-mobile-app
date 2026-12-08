@@ -59,18 +59,17 @@ class DeliveryPage extends ConsumerWidget {
       initialIndex: initialTab,
       length: 2,
       child: Scaffold(
-        appBar: sectionBar(
-          'Delivery',
-          bottom: sectionTabs(const [Tab(text: 'Manifest Receive (In-scan)'), Tab(text: 'Delivery runs')]),
-        ),
+        appBar: sectionBar('Delivery', bottom: sectionTabs(const ['Manifest Receive (In-scan)', 'Delivery runs'])),
         floatingActionButton: canAssign
-            ? FloatingActionButton.extended(
-                onPressed: () async {
-                  await context.push('/drs/new');
-                  ref.invalidate(drsRunsProvider);
-                },
-                icon: const Icon(Icons.assignment_outlined),
-                label: const Text('New DRS'),
+            ? AboveScanButton(
+                child: FloatingActionButton.extended(
+                  onPressed: () async {
+                    await context.push('/drs/new');
+                    ref.invalidate(drsRunsProvider);
+                  },
+                  icon: const Icon(Icons.assignment_outlined),
+                  label: const Text('New DRS'),
+                ),
               )
             : null,
         body: ResponsiveBody(child: const TabBarView(children: [_ReceiveTab(), _RunsTab()])),
@@ -97,7 +96,7 @@ class _ReceiveTab extends ConsumerWidget {
         ),
         AsyncData(:final value) => ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
           children: [
             const Padding(
               padding: EdgeInsets.only(bottom: 8),
@@ -150,7 +149,7 @@ class _RunsTab extends ConsumerWidget {
       onRefresh: refresh,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
         children: [
           Wrap(
             spacing: 8,
@@ -188,10 +187,10 @@ class _RunsTab extends ConsumerWidget {
                         spacing: 6,
                         runSpacing: 6,
                         children: [
-                          _Count('${r.shipmentCount} total', AppColors.indigo),
-                          _Count('${r.deliveredCount} delivered', AppColors.success),
-                          _Count('${r.pendingCount} pending', AppColors.orange),
-                          if (r.failedCount > 0) _Count('${r.failedCount} failed', AppColors.danger),
+                          TintPill('${r.shipmentCount} total', color: AppColors.indigo),
+                          TintPill('${r.deliveredCount} delivered', color: AppColors.success),
+                          TintPill('${r.pendingCount} pending', color: AppColors.orange),
+                          if (r.failedCount > 0) TintPill('${r.failedCount} failed', color: AppColors.danger),
                         ],
                       ),
                     ],
@@ -233,23 +232,6 @@ class _Progress extends StatelessWidget {
         ),
         Text('$done/$total', style: const TextStyle(fontSize: 11)),
       ],
-    ),
-  );
-}
-
-class _Count extends StatelessWidget {
-  const _Count(this.text, this.color);
-
-  final String text;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-    decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(8)),
-    child: Text(
-      text,
-      style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700),
     ),
   );
 }

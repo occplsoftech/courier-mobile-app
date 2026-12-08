@@ -53,6 +53,7 @@ class _PodPageState extends ConsumerState<PodPage> {
   final _receiver = TextEditingController();
   final _remarks = TextEditingController();
   final _signature = SignaturePadController();
+  bool _signing = false;
 
   ShipmentDetail? _shipment;
   bool _loading = false;
@@ -155,6 +156,7 @@ class _PodPageState extends ConsumerState<PodPage> {
       _installed = null;
       _maybeDelivered = false;
       _signature.clear();
+      _signing = false;
     });
     if (ref.read(sessionProvider)?.isDeliveryPerson ?? false) unawaited(_camera.warmUp());
     try {
@@ -500,65 +502,238 @@ class _PodPageState extends ConsumerState<PodPage> {
   @override
   Widget build(BuildContext context) {
     if (_done != null) return _DoneView(shipment: _done!);
+    final s = _loading || _error != null ? null : _shipment;
     return Scaffold(
-      appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Proof of Delivery')),
-      body: ResponsiveBody(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            if (widget.shipmentId == null) ...[
-              TextField(
-                controller: _awb,
-                // No new lookup while a photo is being located/stamped for the current shipment.
-                enabled: _capturing == null,
-                textInputAction: TextInputAction.search,
-                textCapitalization: TextCapitalization.characters,
-                onSubmitted: (v) => v.trim().isEmpty ? null : _load(awb: v.trim()),
-                decoration: InputDecoration(
-                  hintText: 'Shipment no. of the delivered shipment',
-                  prefixIcon: const Icon(Icons.search),
-                  suffixIcon: IconButton(
-                    tooltip: 'Scan',
-                    icon: const Icon(Icons.qr_code_scanner),
-                    onPressed: _capturing != null
-                        ? null
-                        : () async {
-                            final v = await ScannerPage.scan(context);
-                            if (v != null && mounted) {
-                              _awb.text = v;
-                              await _load(awb: v);
-                            }
-                          },
+      appBar: AppBar(
+        flexibleSpace: const AppBarGradient(),
+        title: TwoLineTitle(above: s?.number, title: s?.s('receiverName') ?? 'Proof of Delivery'),
+      ),
+      bottomNavigationBar: s == null ? null : BottomAction(child: _finishButton()),
+      body: HeaderBand(
+        child: ResponsiveBody(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            children: [
+              if (widget.shipmentId == null) ...[
+                Card(
+                  child: TextField(
+                    controller: _awb,
+                    // No new lookup while a photo is being located/stamped for the current shipment.
+                    enabled: _capturing == null,
+                    textInputAction: TextInputAction.search,
+                    textCapitalization: TextCapitalization.characters,
+                    onSubmitted: (v) => v.trim().isEmpty ? null : _load(awb: v.trim()),
+                    decoration: InputDecoration(
+                      hintText: 'Shipment no. of the delivered shipment',
+                      fillColor: AppColors.surface,
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: IconButton(
+                        tooltip: 'Scan',
+                        icon: const Icon(Icons.qr_code_scanner),
+                        onPressed: _capturing != null
+                            ? null
+                            : () async {
+                                final v = await ScannerPage.scan(context);
+                                if (v != null && mounted) {
+                                  _awb.text = v;
+                                  await _load(awb: v);
+                                }
+                              },
+                      ),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 12),
+                const SizedBox(height: 12),
+              ],
+              if (_loading)
+                const Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_error != null)
+                ErrorView(
+                  error: _error!,
+                  onRetry: widget.shipmentId != null ? () => _load(byId: widget.shipmentId) : null,
+                )
+              else if (_shipment == null)
+                const SizedBox(
+                  height: 260,
+                  child: EmptyView(
+                    icon: Icons.photo_camera_outlined,
+                    message: 'Find the shipment by shipment no. or scan its label.',
+                  ),
+                )
+              else
+                ..._shipmentSection(_shipment!),
             ],
-            if (_loading)
-              const Padding(
-                padding: EdgeInsets.all(32),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (_error != null)
-              ErrorView(
-                error: _error!,
-                onRetry: widget.shipmentId != null ? () => _load(byId: widget.shipmentId) : null,
-              )
-            else if (_shipment == null)
-              const SizedBox(
-                height: 260,
-                child: EmptyView(
-                  icon: Icons.photo_camera_outlined,
-                  message: 'Find the shipment by shipment no. or scan its label.',
-                ),
-              )
-            else
-              ..._shipmentSection(_shipment!),
-          ],
+          ),
         ),
       ),
     );
   }
+
+  /// A delivery person's POD counts only when it was taken in the app (it carries capturedAt); the server refuses
+  /// the delivery otherwise.
+  bool get _podReady {
+    final deliveryPerson = ref.read(sessionProvider)?.isDeliveryPerson ?? false;
+    return _pod != null && _pod!.readyFor(deliveryPerson: deliveryPerson) && !_replacing;
+  }
+
+  /// The next step, always in the same place. When it cannot be taken yet, it says what is missing.
+  Widget _finishButton() {
+    if (_podReady) {
+      final missing = _needsInstallation && _installed == null;
+      return JobButton.deliver(
+        onPressed: _delivering || missing ? null : _complete,
+        icon: Icons.task_alt,
+        label: _delivering
+            ? 'Completing…'
+            : missing
+            ? 'Choose installation to finish'
+            : 'Complete delivery',
+      );
+    }
+    return FilledButton.icon(
+      onPressed: _photo == null || _uploading || _capturing != null ? null : _upload,
+      icon: Icon(_photo == null ? Icons.photo_camera_outlined : Icons.cloud_upload_outlined),
+      label: Text(
+        _uploading
+            ? 'Uploading…'
+            : _photo == null
+            ? 'Take a photo to finish'
+            : 'Upload POD',
+      ),
+    );
+  }
+
+  Widget _photoArea({required bool cameraOnly}) {
+    final busy = _uploading || _capturing != null;
+    final gallery = OutlinedButton.icon(
+      onPressed: busy ? null : () => _pick(ImageSource.gallery),
+      icon: const Icon(Icons.photo_library_outlined),
+      label: const Text('Gallery'),
+    );
+    return Card(
+      margin: const EdgeInsets.only(bottom: 14),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_photo == null)
+            InkWell(
+              key: const Key('take-photo'),
+              onTap: busy ? null : () => _pick(ImageSource.camera),
+              child: Ink(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 36),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFFE3FAEA), Color(0xFFDCF3FF)],
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    Container(
+                      width: 96,
+                      height: 96,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: AppColors.gradient(AppColors.green),
+                        border: Border.all(color: Colors.white, width: 5),
+                      ),
+                      child: const Icon(Icons.photo_camera_outlined, color: Colors.white, size: 44),
+                    ),
+                    const SizedBox(height: 14),
+                    const Text('Take delivery photo', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 2),
+                    const Text('Time and place are added', style: TextStyle(color: AppColors.textSecondary)),
+                  ],
+                ),
+              ),
+            )
+          else
+            Image.memory(
+              _photo!,
+              // The whole photo: the stamp lies on its bottom edge.
+              height: 360,
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) =>
+                  const Padding(padding: EdgeInsets.all(16), child: Text('Photo could not be shown. Retake it.')),
+            ),
+          if (_capturing != null || _progress != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  LinearProgressIndicator(value: _capturing == null ? _progress : null, color: AppColors.green),
+                  const SizedBox(height: 4),
+                  Text(_capturing ?? 'Uploading ${((_progress ?? 0) * 100).round()}%'),
+                ],
+              ),
+            ),
+          if (_photo != null || !cameraOnly)
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                spacing: 10,
+                children: [
+                  if (_photo != null)
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: busy ? null : () => _pick(ImageSource.camera),
+                        icon: const Icon(Icons.photo_camera_outlined),
+                        label: const Text('Retake'),
+                      ),
+                    ),
+                  if (!cameraOnly) Expanded(child: gallery),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _signatureCard() => Card(
+    margin: const EdgeInsets.only(bottom: 14),
+    clipBehavior: Clip.antiAlias,
+    child: Column(
+      children: [
+        InkWell(
+          onTap: _signing ? null : () => setState(() => _signing = true),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                const IconBadge(Icons.draw_outlined, color: AppColors.purple, size: 44),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Signature', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                      Text('Optional', style: TextStyle(color: AppColors.textSecondary)),
+                    ],
+                  ),
+                ),
+                if (_signing)
+                  TextButton(onPressed: _signature.clear, child: const Text('Clear'))
+                else
+                  const Icon(Icons.add, color: AppColors.textPrimary),
+              ],
+            ),
+          ),
+        ),
+        if (_signing)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+            child: SignaturePad(controller: _signature),
+          ),
+      ],
+    ),
+  );
 
   List<Widget> _shipmentSection(ShipmentDetail s) {
     final modes = ref.watch(paymentModesProvider).value ?? const <Option>[];
@@ -572,52 +747,26 @@ class _PodPageState extends ConsumerState<PodPage> {
       collect = label(freight: freight.value, loading: freight.isLoading);
     }
     final cameraOnly = ref.watch(sessionProvider.select((x) => x?.isDeliveryPerson ?? false));
-    // A delivery person's POD counts only when it was taken in the app (it carries capturedAt); the server refuses
-    // the delivery otherwise.
-    final podReady = _pod != null && _pod!.readyFor(deliveryPerson: cameraOnly) && !_replacing;
+    final podReady = _podReady;
+    final address = [s.s('receiverAddress'), s.s('receiverContact')].nonNulls.join('\n');
 
     return [
+      if (collect != null) ...[CollectStrip(collect), const SizedBox(height: 14)],
       Card(
+        margin: const EdgeInsets.only(bottom: 14),
         child: Padding(
           padding: const EdgeInsets.all(14),
-          child: Column(
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(s.number, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                  ),
-                  StatusBadge(s.status),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text([s.s('receiverName'), s.s('receiverContact')].nonNulls.join(' · ')),
-              if (s.s('receiverAddress') != null) Text(s.s('receiverAddress')!),
-              if (collect != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    collect,
-                    style: const TextStyle(color: AppColors.warning, fontWeight: FontWeight.w700),
-                  ),
-                ),
+              const Icon(Icons.place_outlined, color: AppColors.indigo),
+              const SizedBox(width: 10),
+              Expanded(child: Text(address.isEmpty ? 'No address' : address, style: const TextStyle(fontSize: 15))),
+              const SizedBox(width: 8),
+              StatusBadge(s.status),
             ],
           ),
         ),
-      ),
-      const SizedBox(height: 14),
-      SectionCard(
-        title: 'Receiver',
-        icon: Icons.person_outline,
-        color: AppColors.green,
-        children: [
-          TextField(
-            controller: _receiver,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(labelText: 'Received by', prefixIcon: Icon(Icons.person_outline)),
-          ),
-        ],
       ),
       if (podReady)
         _ExistingPod(
@@ -645,73 +794,20 @@ class _PodPageState extends ConsumerState<PodPage> {
               style: const TextStyle(color: AppColors.danger),
             ),
           ),
-        SectionCard(
-          title: 'Delivery photo',
-          icon: Icons.photo_camera_outlined,
-          color: AppColors.pink,
-          children: [
-            if (_photo != null)
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: Image.memory(
-                  _photo!,
-                  // The whole photo: the stamp lies on its bottom edge.
-                  height: 360,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) => const Text('Photo could not be shown. Retake it.'),
-                ),
-              ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _uploading || _capturing != null ? null : () => _pick(ImageSource.camera),
-                    icon: const Icon(Icons.photo_camera_outlined),
-                    label: Text(_photo == null ? 'Take photo' : 'Retake'),
-                  ),
-                ),
-                if (!cameraOnly) ...[
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _uploading || _capturing != null ? null : () => _pick(ImageSource.gallery),
-                      icon: const Icon(Icons.photo_library_outlined),
-                      label: const Text('Gallery'),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ],
-        ),
-        SectionCard(
-          title: 'Signature (optional)',
-          icon: Icons.draw_outlined,
-          color: AppColors.indigo,
-          trailing: TextButton(onPressed: _signature.clear, child: const Text('Clear')),
-          children: [SignaturePad(controller: _signature)],
-        ),
-        if (_capturing != null) ...[
-          const LinearProgressIndicator(),
-          const SizedBox(height: 4),
-          Text(_capturing!, style: const TextStyle(fontSize: 12)),
-          const SizedBox(height: 8),
-        ],
-        if (_progress != null) ...[
-          LinearProgressIndicator(value: _progress),
-          const SizedBox(height: 4),
-          Text('Uploading ${((_progress ?? 0) * 100).round()}%', style: const TextStyle(fontSize: 12)),
-          const SizedBox(height: 8),
-        ],
-        FilledButton.icon(
-          onPressed: _photo == null || _uploading || _capturing != null ? null : _upload,
-          icon: const Icon(Icons.cloud_upload_outlined),
-          label: Text(_uploading ? 'Uploading…' : 'Upload POD'),
-        ),
+        _photoArea(cameraOnly: cameraOnly),
         if (_replacing)
           TextButton(onPressed: () => setState(() => _replacing = false), child: const Text('Keep the existing POD')),
       ],
+      SectionCard(
+        children: [
+          TextField(
+            controller: _receiver,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(labelText: 'Received by', prefixIcon: Icon(Icons.person_outline)),
+          ),
+        ],
+      ),
+      if (!podReady) _signatureCard(),
       if (s.status == 'OUT_FOR_DELIVERY' && _proof != null)
         ProofPhotosSection(
           key: ValueKey(_proof),
@@ -723,7 +819,7 @@ class _PodPageState extends ConsumerState<PodPage> {
         const SizedBox(height: 12),
         TextField(
           controller: _remarks,
-          decoration: const InputDecoration(labelText: 'Delivery remarks (optional)'),
+          decoration: const InputDecoration(labelText: 'Delivery remarks (optional)', fillColor: AppColors.surface),
         ),
         if (_needsInstallation) ...[
           const SizedBox(height: 16),
@@ -745,18 +841,6 @@ class _PodPageState extends ConsumerState<PodPage> {
             onSelectionChanged: (v) => setState(() => _installed = v.isEmpty ? null : v.first),
           ),
         ],
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: _delivering || (_needsInstallation && _installed == null) ? null : _complete,
-          icon: _delivering
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
-                )
-              : const Icon(Icons.task_alt),
-          label: Text(_delivering ? 'Completing…' : 'Complete delivery'),
-        ),
       ],
       const SizedBox(height: 8),
       if (canRecordFailedDelivery(ref))
@@ -777,7 +861,8 @@ class _ExistingPod extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Card(
-    color: AppColors.primaryLight,
+    margin: const EdgeInsets.only(bottom: 14),
+    color: AppColors.tint(AppColors.green),
     child: Padding(
       padding: const EdgeInsets.all(14),
       child: Column(
@@ -785,7 +870,7 @@ class _ExistingPod extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.verified_outlined, color: AppColors.primary),
+              const Icon(Icons.verified_outlined, color: AppColors.green),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(

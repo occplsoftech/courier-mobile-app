@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_exception.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/state_views.dart';
+import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
 import '../data/thc_repository.dart';
 
@@ -57,9 +59,11 @@ class _StaffPickerSheetState extends ConsumerState<StaffPickerSheet> {
                     children: [
                       for (final u in list)
                         ListTile(
-                          leading: const Icon(Icons.person_outline),
+                          leading: const IconBadge(Icons.person_outline, color: AppColors.orange),
                           title: Text(u.name),
-                          subtitle: Text([u.mobile, u.designation].nonNulls.join(' · ')),
+                          subtitle: u.mobile == null && u.designation == null
+                              ? null
+                              : Text([u.mobile, u.designation].nonNulls.join(' · ')),
                           onTap: () => Navigator.pop(context, u),
                         ),
                     ],

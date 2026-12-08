@@ -12,6 +12,7 @@ import 'package:branch_ops/features/pod/data/pod_capture.dart';
 import 'package:branch_ops/features/pod/data/pod_stamp.dart';
 import 'package:branch_ops/features/pod/data/pod_draft.dart';
 import 'package:branch_ops/router.dart';
+import 'package:branch_ops/features/pod/presentation/pod_page.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -288,7 +289,7 @@ void main() {
     const fresh = PodFix(lat: 10, lng: 20, accuracyM: 5);
 
     Future<Map<String, String>> takeAndUpload(WidgetTester tester, _Server server) async {
-      await tester.tap(find.text('Take photo'));
+      await tester.tap(find.text('Take delivery photo'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Upload POD'));
       await tester.pumpAndSettle();
@@ -346,11 +347,11 @@ void main() {
       final c = Completer<PodFix?>();
       final server = _Server();
       await _open(tester, server, locate: () => c.future);
-      await tester.tap(find.text('Take photo'));
+      await tester.tap(find.text('Take delivery photo'));
       await tester.pump();
       await tester.pump();
       expect(find.text('Getting location…'), findsOneWidget);
-      expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Take photo')).onPressed, isNull);
+      expect(tester.widget<InkWell>(find.byKey(const Key('take-photo'))).onTap, isNull);
       expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Gallery')).onPressed, isNull);
       c.complete(null);
       await tester.pumpAndSettle();
@@ -361,11 +362,14 @@ void main() {
     testWidgets('unreadable photo is not kept or uploaded as a capture', (tester) async {
       final server = _Server();
       await _open(tester, server, photo: Uint8List.fromList([1, 2, 3]));
-      await tester.tap(find.text('Take photo'));
+      await tester.tap(find.text('Take delivery photo'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Photo could not be processed'), findsOneWidget);
-      expect(find.text('Take photo'), findsOneWidget, reason: 'no photo kept');
-      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Upload POD')).onPressed, isNull);
+      expect(find.text('Take delivery photo'), findsOneWidget, reason: 'no photo kept');
+      expect(
+        tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Take a photo to finish')).onPressed,
+        isNull,
+      );
       await tester.pump(const Duration(seconds: 5));
     });
   });
@@ -374,11 +378,14 @@ void main() {
     testWidgets('a stamp failure other than FormatException clears the photo and asks for a retake', (tester) async {
       final server = _Server(roles: ['DELIVERY_PERSON']);
       await _open(tester, server, stamp: (_, _) async => throw RangeError('truncated JPEG'));
-      await tester.tap(find.text('Take photo'));
+      await tester.tap(find.text('Take delivery photo'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Photo could not be processed. Retake it.'), findsOneWidget);
-      expect(find.text('Take photo'), findsOneWidget, reason: 'no photo kept');
-      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Upload POD')).onPressed, isNull);
+      expect(find.text('Take delivery photo'), findsOneWidget, reason: 'no photo kept');
+      expect(
+        tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Take a photo to finish')).onPressed,
+        isNull,
+      );
       await tester.pump(const Duration(seconds: 5));
       expect(server.uploads, isEmpty);
     });
@@ -391,7 +398,7 @@ void main() {
       await tester.enterText(awb, 'AWB1');
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Take photo'));
+      await tester.tap(find.text('Take delivery photo'));
       await tester.pump();
       await tester.pump();
       expect(find.text('Getting location…'), findsOneWidget);
@@ -411,7 +418,7 @@ void main() {
       final container = ProviderScope.containerOf(tester.element(find.byType(BranchOpsApp)));
       container.read(routerProvider).pop();
       await tester.pumpAndSettle();
-      expect(find.text('Proof of Delivery'), findsNothing);
+      expect(find.byType(PodPage), findsNothing);
       c.complete(const PodFix(lat: 1, lng: 2, accuracyM: 3));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -424,7 +431,7 @@ void main() {
       await _open(tester, server);
       expect(find.text('Complete delivery'), findsNothing);
       expect(find.textContaining('not taken in the app'), findsOneWidget);
-      expect(find.text('Take photo'), findsOneWidget);
+      expect(find.text('Take delivery photo'), findsOneWidget);
       await tester.pumpAndSettle();
     });
 
@@ -450,7 +457,7 @@ void main() {
   testWidgets('camera upload sends capture fields with the fix', (tester) async {
     final server = _Server(roles: ['DELIVERY_PERSON']);
     await _open(tester, server, fix: const PodFix(lat: 12.9716, lng: 77.5946, accuracyM: 12));
-    await tester.tap(find.text('Take photo'));
+    await tester.tap(find.text('Take delivery photo'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Upload POD'));
     await tester.pumpAndSettle();
@@ -466,7 +473,7 @@ void main() {
   testWidgets('camera upload without a fix still sends capturedAt, locationAvailable=false', (tester) async {
     final server = _Server(roles: ['DELIVERY_PERSON']);
     await _open(tester, server);
-    await tester.tap(find.text('Take photo'));
+    await tester.tap(find.text('Take delivery photo'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Upload POD'));
     await tester.pumpAndSettle();
@@ -481,7 +488,7 @@ void main() {
 
   testWidgets('delivery person sees no Gallery button', (tester) async {
     await _open(tester, _Server(roles: ['DELIVERY_PERSON']));
-    expect(find.text('Take photo'), findsOneWidget);
+    expect(find.text('Take delivery photo'), findsOneWidget);
     expect(find.text('Gallery'), findsNothing);
     await tester.pumpAndSettle();
   });
@@ -508,7 +515,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Complete delivery'), findsNothing, reason: 'still no POD');
-    expect(find.text('Upload POD'), findsOneWidget);
+    expect(find.text('Take a photo to finish'), findsOneWidget);
     expect(server.uploads, isEmpty, reason: 'nothing went to the POD verify endpoint');
   });
 
@@ -532,13 +539,12 @@ void main() {
     ) async {
       final server = _Server(roles: ['DELIVERY_PERSON'], existingPod: pod, installation: {'status': null});
       await _open(tester, server);
-      await tester.ensureVisible(find.text('Complete delivery'));
-      final complete = find.ancestor(of: find.text('Complete delivery'), matching: find.bySubtype<ButtonStyleButton>());
-      expect(tester.widget<ButtonStyleButton>(complete).onPressed, isNull);
+      Finder button(String label) => find.ancestor(of: find.text(label), matching: find.bySubtype<ButtonStyleButton>());
+      expect(tester.widget<ButtonStyleButton>(button('Choose installation to finish')).onPressed, isNull);
 
       await tester.tap(find.text('Installed'));
       await tester.pumpAndSettle();
-      expect(tester.widget<ButtonStyleButton>(complete).onPressed, isNotNull);
+      expect(tester.widget<ButtonStyleButton>(button('Complete delivery')).onPressed, isNotNull);
       await _complete(tester);
 
       expect((server.delivers.single.data as Map)['installed'], isTrue);
@@ -575,7 +581,7 @@ void main() {
     await _open(tester, server);
 
     expect(find.text('Complete delivery'), findsNothing, reason: 'no POD yet');
-    await tester.tap(find.text('Take photo'));
+    await tester.tap(find.text('Take delivery photo'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Upload POD'));
     await tester.pumpAndSettle();
@@ -612,7 +618,7 @@ void main() {
     final server = _Server(uploadTimesOut: true);
     await _open(tester, server);
 
-    await tester.tap(find.text('Take photo'));
+    await tester.tap(find.text('Take delivery photo'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Upload POD'));
     await tester.pumpAndSettle();
@@ -684,7 +690,7 @@ void main() {
       ..staysOffline = true;
     await _open(tester, server);
 
-    await tester.tap(find.text('Take photo'));
+    await tester.tap(find.text('Take delivery photo'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Upload POD'));
     await tester.pumpAndSettle();
@@ -699,7 +705,7 @@ void main() {
     await tester.enterText(find.widgetWithText(TextField, 'Shipment no. of the delivered shipment'), 'AWB1');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
-    expect(find.text('Take photo'), findsOneWidget);
+    expect(find.text('Take delivery photo'), findsOneWidget);
     expect(find.text('BK-1'), findsNWidgets(2), reason: 'the search box and the header show the shipment number');
     expect(find.text('AWB1'), findsNothing, reason: 'the AWB is not shown');
   });
@@ -711,7 +717,7 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
 
-    expect(find.text('Take photo'), findsOneWidget);
+    expect(find.text('Take delivery photo'), findsOneWidget);
   });
 
   group('failed delivery', () {
@@ -737,7 +743,7 @@ void main() {
       expect(find.textContaining('back at the branch for the next DRS'), findsOneWidget);
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
-      expect(find.text('Proof of Delivery'), findsNothing, reason: 'POD screen closes, nothing left to do');
+      expect(find.byType(PodPage), findsNothing, reason: 'POD screen closes, nothing left to do');
     });
 
     testWidgets('cancel at confirm records nothing', (tester) async {
@@ -849,7 +855,7 @@ void main() {
         },
       );
       await tester.enterText(find.widgetWithText(TextField, 'Ravi Kumar'), 'Sita (neighbour)');
-      await tester.tap(find.text('Take photo'));
+      await tester.tap(find.text('Take delivery photo'));
       await tester.pumpAndSettle();
 
       final draft = PodDraft.fromJson(jsonDecode(during!))!;
@@ -870,7 +876,7 @@ void main() {
         lostPhoto: () async => _jpegPhoto,
       );
 
-      expect(find.text('Proof of Delivery'), findsOneWidget, reason: 'reopened by itself');
+      expect(find.byType(PodPage), findsOneWidget, reason: 'reopened by itself');
       expect(find.text('Sita (neighbour)'), findsOneWidget);
       expect(find.text('Retake'), findsOneWidget, reason: 'the photo is back');
       expect((await SharedPreferences.getInstance()).getString('pod.cameraDraft'), isNull);
@@ -893,7 +899,7 @@ void main() {
         fix: const PodFix(lat: 1, lng: 2, accuracyM: 3),
       );
 
-      expect(find.text('Proof of Delivery'), findsOneWidget);
+      expect(find.byType(PodPage), findsOneWidget);
       expect(find.text('Retake'), findsOneWidget);
     });
 
@@ -908,14 +914,14 @@ void main() {
       );
 
       expect(server.uploads, isEmpty, reason: 'not used as the POD photo');
-      expect(find.text('Take photo'), findsOneWidget);
+      expect(find.text('Take delivery photo'), findsOneWidget);
       expect(server.proofUploads, hasLength(1));
     });
 
     testWidgets('photo not recoverable: the page says so instead of failing silently', (tester) async {
       await _open(tester, _Server(), route: null, prefs: {'pod.cameraDraft': draftJson()});
 
-      expect(find.text('Proof of Delivery'), findsOneWidget);
+      expect(find.byType(PodPage), findsOneWidget);
       expect(find.textContaining('closed while the camera was open'), findsOneWidget);
       expect(find.text('Sita (neighbour)'), findsOneWidget, reason: 'typed details are kept');
     });
@@ -928,7 +934,7 @@ void main() {
         prefs: {'pod.cameraDraft': draftJson(savedAt: DateTime.now().subtract(const Duration(hours: 2)))},
         lostPhoto: () async => _jpegPhoto,
       );
-      expect(find.text('Proof of Delivery'), findsNothing);
+      expect(find.byType(PodPage), findsNothing);
 
       await _open(
         tester,
@@ -937,13 +943,13 @@ void main() {
         prefs: {'pod.cameraDraft': draftJson(userId: 'someone-else')},
         lostPhoto: () async => _jpegPhoto,
       );
-      expect(find.text('Proof of Delivery'), findsNothing);
+      expect(find.byType(PodPage), findsNothing);
     });
   });
 
   testWidgets('camera that cannot open shows why', (tester) async {
     await _open(tester, _Server(), picker: (_) async => throw PlatformException(code: 'camera_access_denied'));
-    await tester.tap(find.text('Take photo'));
+    await tester.tap(find.text('Take delivery photo'));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Camera permission is off'), findsOneWidget);

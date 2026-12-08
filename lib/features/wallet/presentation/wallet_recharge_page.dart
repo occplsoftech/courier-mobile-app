@@ -190,14 +190,16 @@ class _WalletRechargePageState extends ConsumerState<WalletRechargePage> {
       },
       child: Scaffold(
         appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Recharge Wallet')),
-        body: ResponsiveBody(
-          child: !access.recharge
-              ? const EmptyView(message: 'Your role cannot recharge the wallet.', icon: Icons.lock_outline)
-              : switch (wallet) {
-                  AsyncData(:final value) => _content(value),
-                  AsyncError(:final error) => ErrorView(error: error, onRetry: () => ref.invalidate(walletProvider)),
-                  _ => const LoadingView(message: 'Loading wallet…'),
-                },
+        body: HeaderBand(
+          child: ResponsiveBody(
+            child: !access.recharge
+                ? const EmptyView(message: 'Your role cannot recharge the wallet.', icon: Icons.lock_outline)
+                : switch (wallet) {
+                    AsyncData(:final value) => _content(value),
+                    AsyncError(:final error) => ErrorView(error: error, onRetry: () => ref.invalidate(walletProvider)),
+                    _ => const LoadingView(message: 'Loading wallet…'),
+                  },
+          ),
         ),
       ),
     );
@@ -207,6 +209,7 @@ class _WalletRechargePageState extends ConsumerState<WalletRechargePage> {
     padding: const EdgeInsets.all(16),
     children: [
       HeroCard(
+        color: AppColors.green,
         child: Row(
           children: [
             Expanded(
@@ -217,9 +220,9 @@ class _WalletRechargePageState extends ConsumerState<WalletRechargePage> {
                     w.branchName ?? 'Branch wallet',
                     style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
                   ),
-                  Text(w.walletNumber, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                  Text(w.walletNumber, style: const TextStyle(color: Colors.white, fontSize: 12)),
                   const SizedBox(height: 12),
-                  const Text('AVAILABLE', style: TextStyle(color: Colors.white70, fontSize: 11, letterSpacing: 1)),
+                  const Text('AVAILABLE', style: TextStyle(color: Colors.white, fontSize: 11, letterSpacing: 1)),
                   Text(
                     Fmt.money(w.available),
                     style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800),
@@ -292,8 +295,8 @@ class _WalletRechargePageState extends ConsumerState<WalletRechargePage> {
                 for (final q in _quick)
                   ActionChip(
                     label: Text('+ ${Fmt.money(q).replaceAll('.00', '')}'),
-                    labelStyle: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.w700),
-                    backgroundColor: AppColors.primary.withValues(alpha: 0.1),
+                    labelStyle: const TextStyle(color: AppColors.green, fontWeight: FontWeight.w700),
+                    backgroundColor: AppColors.tint(AppColors.green),
                     onPressed: _busy ? null : () => _add(q),
                   ),
               ],
@@ -408,7 +411,7 @@ class _HeroMini extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.end,
     children: [
-      Text(label, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+      Text(label, style: const TextStyle(color: Colors.white, fontSize: 11)),
       Text(
         value,
         style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),

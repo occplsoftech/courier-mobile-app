@@ -108,14 +108,14 @@ void main() {
     unawaited(container.read(routerProvider).push('/receive/m1'));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.widgetWithText(TextField, 'Scan or type shipment no. received'), 'AWB1');
+    await tester.enterText(find.widgetWithText(TextField, 'Or type the shipment no.'), 'AWB1');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
-    expect(find.text('1 of 2 received'), findsOneWidget);
+    expect(find.text('1 parcel left'), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Confirm receipt'));
+    await tester.tap(find.text('Confirm 1 parcel'));
     await tester.pumpAndSettle();
     expect(find.textContaining('1 will be reported missing'), findsOneWidget);
     await tester.tap(find.text('Confirm'));
@@ -163,20 +163,20 @@ void main() {
     });
     unawaited(container.read(routerProvider).push('/receive/m1'));
     await tester.pumpAndSettle();
-    expect(find.text('0 of 1 received'), findsOneWidget);
+    expect(find.text('1 parcel left'), findsOneWidget);
     expect(find.text('Received'), findsOneWidget, reason: 'B1 is listed with its status');
 
-    await tester.enterText(find.widgetWithText(TextField, 'Scan or type shipment no. received'), 'AWB1');
+    await tester.enterText(find.widgetWithText(TextField, 'Or type the shipment no.'), 'AWB1');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
-    expect(find.text('0 of 1 received'), findsOneWidget);
+    expect(find.text('1 parcel left'), findsOneWidget);
     expect(find.textContaining('B1 needs no receipt'), findsOneWidget);
     await tester.pumpAndSettle(const Duration(seconds: 10));
 
     await tester.tap(find.text('All arrived'));
     await tester.pumpAndSettle();
-    expect(find.text('1 of 1 received'), findsOneWidget);
-    await tester.tap(find.text('Confirm receipt'));
+    expect(find.text('Confirm 1 parcel'), findsOneWidget);
+    await tester.tap(find.text('Confirm 1 parcel'));
     await tester.pumpAndSettle();
     expect(find.textContaining('reported missing'), findsNothing);
     await tester.tap(find.text('Confirm'));
@@ -192,7 +192,7 @@ void main() {
     unawaited(container.read(routerProvider).push('/receive/m1'));
     await tester.pumpAndSettle();
     expect(find.text('Nothing is left to receive on this manifest.'), findsOneWidget);
-    expect(find.text('Confirm receipt'), findsNothing);
+    expect(find.textContaining('Confirm '), findsNothing);
   });
 
   for (final (lands, offline) in [(true, false), (false, false), (true, true)]) {
@@ -233,7 +233,7 @@ void main() {
       await tester.pumpAndSettle();
 
       Future<void> confirm() async {
-        await tester.tap(find.text('Confirm receipt'));
+        await tester.tap(find.text('Confirm 1 parcel'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Confirm'));
         await tester.pumpAndSettle();
@@ -337,7 +337,7 @@ void main() {
     expect(find.text('Not at this branch'), findsOneWidget);
   });
 
-  testWidgets('run view: status tabs and COD amount from the server rows', (tester) async {
+  testWidgets('run view: next parcel, finished ones and COD amount from the server rows', (tester) async {
     final container = await pumpSignedInApp(tester, permissions: _perms, (r) async {
       return switch (r.path) {
         '/api/v1/shipment-movement/drs/detail' => (
@@ -372,12 +372,64 @@ void main() {
     expect(find.text('DRS-77'), findsOneWidget);
     expect(find.text('BK-1'), findsOneWidget, reason: 'rows show the shipment number');
     expect(find.text('AWB1'), findsNothing);
-    expect(find.text('Pending (1)'), findsOneWidget);
+    expect(find.text('Next parcel'), findsOneWidget);
+    expect(find.text('After that'), findsNothing);
+    expect(find.text('₹4,999.00'), findsOneWidget, reason: 'to collect');
     expect(find.text('Delivered (1)'), findsOneWidget);
     expect(find.text('Not delivered (1)'), findsOneWidget);
     expect(find.text('Collect ₹4,999.00 (COD)'), findsOneWidget);
-    expect(find.text('Navigate'), findsOneWidget);
+    expect(find.text('Map'), findsOneWidget);
     expect(find.text('Could not deliver'), findsNothing, reason: 'needs DELIVERY_DELIVER or DELIVERY_UPLOAD');
+  });
+
+  testWidgets('run view: later parcels open on a tap, and the run is read again after POD', (tester) async {
+    var delivered = false;
+    var offline = false;
+    final container = await pumpSignedInApp(tester, permissions: [..._perms, 'DELIVERY_UPLOAD'], (r) async {
+      if (offline) throw DioException.connectionError(requestOptions: r, reason: 'offline');
+      return switch (r.path) {
+        '/api/v1/shipment-movement/drs/detail' => (
+          status: 200,
+          body: ok({
+            'drsNumber': 'DRS-77',
+            'shipments': [
+              for (final (id, name) in [('s1', 'Ravi'), ('s2', 'Asha')])
+                {
+                  'shipmentId': id,
+                  'shipmentNumber': 'BK-$id',
+                  'status': delivered && id == 's1' ? 'DELIVERED' : 'OUT_FOR_DELIVERY',
+                  'receiverName': name,
+                },
+            ],
+          }),
+        ),
+        _ => (status: 200, body: ok(null)),
+      };
+    });
+    final router = container.read(routerProvider);
+    unawaited(router.push('/drs/run?user=u9&branch=branch-1&date=2026-10-23'));
+    await tester.pumpAndSettle();
+    expect(find.text('After that'), findsOneWidget);
+    expect(find.text('Deliver'), findsOneWidget, reason: 'only the next parcel is open');
+    await tester.tap(find.text('Asha'));
+    await tester.pumpAndSettle();
+    expect(find.text('Deliver'), findsNWidgets(2));
+
+    await tester.tap(find.text('Deliver').first);
+    await tester.pumpAndSettle();
+    delivered = true;
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('Delivered (1)'), findsOneWidget);
+    expect(find.text('After that'), findsNothing);
+
+    await tester.tap(find.text('Deliver').first);
+    await tester.pumpAndSettle();
+    offline = true;
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('Asha'), findsOneWidget, reason: 'the list read earlier stays');
+    expect(find.textContaining('Could not refresh'), findsOneWidget);
   });
 
   test('run summary reads failedCount', () {
@@ -549,7 +601,7 @@ void main() {
     expect(find.text('Attempt 1 recorded'), findsOneWidget);
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
-    expect(find.text('Pending (0)'), findsOneWidget, reason: 'run reloaded from the server');
+    expect(find.text('No parcels left on this run.'), findsOneWidget, reason: 'run reloaded from the server');
     expect(find.text('Could not deliver'), findsNothing);
   });
 }

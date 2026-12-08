@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/format.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/state_views.dart';
+import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/ui.dart';
 import '../../duty/application/duty_controller.dart';
 import '../../duty/presentation/duty_card.dart';
@@ -27,50 +28,40 @@ class MyWorkHome extends ConsumerWidget {
     }
 
     return Scaffold(
-      body: ResponsiveBody(
-        child: RefreshIndicator(
-          onRefresh: refresh,
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-            children: [
-              const DutyCard(),
-              const _Heading("Today's runs"),
-              ...switch (runs) {
-                AsyncData(:final value) when value.isEmpty => [
-                  const SizedBox(height: 160, child: EmptyView(message: 'No runs assigned today')),
-                ],
-                AsyncData(:final value) => [for (final r in value) _RunCard(run: r)],
-                AsyncError(:final error) => [ErrorView(error: error, onRetry: refresh)],
-                _ => [const Padding(padding: EdgeInsets.all(32), child: LoadingView())],
-              },
-              const _Heading('My THCs'),
-              ...switch (thcs) {
-                AsyncData(:final value) when value.isEmpty => [
-                  const SizedBox(height: 140, child: EmptyView(message: 'No THCs assigned')),
-                ],
-                AsyncData(:final value) => [for (final t in value) _ThcCard(thc: t)],
-                AsyncError(:final error) => [ErrorView(error: error, onRetry: () => ref.invalidate(myThcsProvider))],
-                _ => [const Padding(padding: EdgeInsets.all(32), child: LoadingView())],
-              },
-            ],
+      body: HeaderBand(
+        child: ResponsiveBody(
+          child: RefreshIndicator(
+            onRefresh: refresh,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              children: [
+                const DutyCard(),
+                const GroupHeading("Today's runs"),
+                ...switch (runs) {
+                  AsyncData(:final value) when value.isEmpty => [
+                    const SizedBox(height: 160, child: EmptyView(message: 'No runs assigned today')),
+                  ],
+                  AsyncData(:final value) => [for (final r in value) _RunCard(run: r)],
+                  AsyncError(:final error) => [ErrorView(error: error, onRetry: refresh)],
+                  _ => [const Padding(padding: EdgeInsets.all(32), child: LoadingView())],
+                },
+                const GroupHeading('My THCs'),
+                ...switch (thcs) {
+                  AsyncData(:final value) when value.isEmpty => [
+                    const SizedBox(height: 140, child: EmptyView(message: 'No THCs assigned')),
+                  ],
+                  AsyncData(:final value) => [for (final t in value) _ThcCard(thc: t)],
+                  AsyncError(:final error) => [ErrorView(error: error, onRetry: () => ref.invalidate(myThcsProvider))],
+                  _ => [const Padding(padding: EdgeInsets.all(32), child: LoadingView())],
+                },
+              ],
+            ),
           ),
         ),
       ),
     );
   }
-}
-
-class _Heading extends StatelessWidget {
-  const _Heading(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 12, bottom: 10),
-    child: Text(text, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-  );
 }
 
 class _RunCard extends ConsumerWidget {
@@ -98,10 +89,10 @@ class _RunCard extends ConsumerWidget {
           spacing: 6,
           runSpacing: 6,
           children: [
-            _Chip('${run.shipmentCount} total', AppColors.indigo),
-            _Chip('${run.deliveredCount} delivered', AppColors.success),
-            _Chip('${run.pendingCount} pending', AppColors.orange),
-            if (run.failedCount > 0) _Chip('${run.failedCount} failed', AppColors.danger),
+            TintPill('${run.shipmentCount} total', color: AppColors.indigo),
+            TintPill('${run.deliveredCount} delivered', color: AppColors.success),
+            TintPill('${run.pendingCount} pending', color: AppColors.orange),
+            if (run.failedCount > 0) TintPill('${run.failedCount} failed', color: AppColors.danger),
           ],
         ),
       ],
@@ -122,7 +113,7 @@ class _ThcCard extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       child: Row(
         children: [
-          const Icon(Icons.local_shipping_outlined, color: AppColors.teal),
+          const IconBadge(Icons.local_shipping_outlined, color: AppColors.indigo, size: 44),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -136,31 +127,14 @@ class _ThcCard extends StatelessWidget {
                     '${thc.shipmentCount} shipments',
                     if (thc.dispatchedAt != null) 'Dispatched ${Fmt.dateTime(thc.dispatchedAt)}',
                   ].join(' · '),
-                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
                 ),
               ],
             ),
           ),
-          _Chip(thc.status.replaceAll('_', ' '), AppColors.teal),
+          TintPill(statusStyle(thc.status).label, color: AppColors.indigo),
         ],
       ),
-    ),
-  );
-}
-
-class _Chip extends StatelessWidget {
-  const _Chip(this.text, this.color);
-
-  final String text;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-    decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(8)),
-    child: Text(
-      text,
-      style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700),
     ),
   );
 }

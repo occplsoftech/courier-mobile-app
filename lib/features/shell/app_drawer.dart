@@ -6,6 +6,7 @@ import '../../core/auth/permissions.dart';
 import '../../core/format.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/state_views.dart';
+import '../../core/widgets/ui.dart';
 import '../auth/application/auth_controller.dart';
 import '../duty/application/duty_controller.dart';
 import '../masters/data/masters.dart';
@@ -52,12 +53,12 @@ const _operations = [
     '/bookings',
     permission: Permissions.shipmentRead,
     tab: true,
-    color: AppColors.indigo,
+    color: AppColors.cyan,
   ),
-  _Item('Track Shipment', Icons.my_location, '/track', permission: Permissions.shipmentRead, color: AppColors.cyan),
+  _Item('Track Shipment', Icons.my_location, '/track', permission: Permissions.shipmentRead, color: AppColors.pink),
   _Item(
     'Manifest Create',
-    Icons.qr_code_scanner,
+    Icons.playlist_add_check_outlined,
     '/loading-sheets',
     permission: Permissions.manifestRead,
     tab: true,
@@ -66,10 +67,10 @@ const _operations = [
   ),
   _Item(
     'Manifest Finalize',
-    Icons.outbound_outlined,
+    Icons.local_shipping_outlined,
     '/thc',
     permission: Permissions.manifestDispatch,
-    color: AppColors.teal,
+    color: AppColors.indigo,
     vendor: false,
   ),
   _Item(
@@ -78,27 +79,27 @@ const _operations = [
     '/delivery',
     permission: Permissions.manifestRead,
     tab: true,
-    color: AppColors.green,
+    color: AppColors.teal,
   ),
   _Item(
     'Generate DRS',
-    Icons.directions_run,
+    Icons.assignment_ind_outlined,
     '/drs/new',
     permission: Permissions.deliveryAssign,
     color: AppColors.orange,
   ),
-  _Item('Delivery', Icons.delivery_dining_outlined, '/delivery?tab=runs', tab: true, color: AppColors.amber),
+  _Item('Delivery', Icons.delivery_dining_outlined, '/delivery?tab=runs', tab: true, color: AppColors.orange),
   _Item(
     'Upload POD',
     Icons.photo_camera_outlined,
     '/pod',
     permission: Permissions.deliveryUpload,
-    color: AppColors.pink,
+    color: AppColors.green,
   ),
 ];
 
-/// Left side menu: a floating crimson panel 12px off the screen edges, like the web
-/// portal's sidebar. Brand on top, the menu (scrolls inside the panel), and the
+/// Left side menu: a floating white panel 12px off the screen edges, each job with the icon colour it has on Home.
+/// Brand on crimson on top, the menu (scrolls inside the panel), and the
 /// signed-in user, wallet and Sign out pinned at the bottom.
 class AppDrawer extends ConsumerWidget {
   const AppDrawer({super.key});
@@ -114,6 +115,8 @@ class AppDrawer extends ConsumerWidget {
     final deliveryPerson = session?.isDeliveryPerson ?? false;
     final vendor = !deliveryPerson && ref.watch(isVendorProvider);
     final screen = MediaQuery.sizeOf(context).width;
+    // On a short screen the menu needs the room; branch and wallet are in the page header too.
+    final short = MediaQuery.sizeOf(context).height < 700;
     final panelWidth = (screen * 0.84).clamp(0.0, 288.0);
 
     void go(String route, {bool tab = false}) {
@@ -122,11 +125,12 @@ class AppDrawer extends ConsumerWidget {
     }
 
     final finance = [
-      ('Branch Wallet', Icons.account_balance_wallet_outlined, '/wallet'),
-      if (walletAccess.recharge) ('Recharge Wallet', Icons.add_card, '/wallet/recharge'),
-      ('Wallet Transactions', Icons.receipt_long_outlined, '/wallet/transactions'),
-      ('Top-up Requests', Icons.fact_check_outlined, '/wallet/topup-requests'),
-      if (walletAccess.rechargeReport) ('Recharge Report', Icons.assessment_outlined, '/wallet/recharge-report'),
+      ('Branch Wallet', Icons.account_balance_wallet_outlined, '/wallet', AppColors.green),
+      if (walletAccess.recharge) ('Recharge Wallet', Icons.add_card, '/wallet/recharge', AppColors.orange),
+      ('Wallet Transactions', Icons.receipt_long_outlined, '/wallet/transactions', AppColors.indigo),
+      ('Top-up Requests', Icons.fact_check_outlined, '/wallet/topup-requests', AppColors.purple),
+      if (walletAccess.rechargeReport)
+        ('Recharge Report', Icons.assessment_outlined, '/wallet/recharge-report', AppColors.cyan),
     ];
 
     return Drawer(
@@ -139,109 +143,137 @@ class AppDrawer extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(12, 12, 0, 12),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              gradient: AppColors.sidebarGradient,
+              color: AppColors.surface,
               borderRadius: BorderRadius.circular(28),
-              boxShadow: const [BoxShadow(color: AppColors.sidebarShadow, blurRadius: 40, offset: Offset(0, 10))],
+              boxShadow: const [BoxShadow(color: AppColors.shadow, blurRadius: 40, offset: Offset(0, 10))],
             ),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 20, 14, 20),
+            child: Material(
+              type: MaterialType.transparency,
+              borderRadius: BorderRadius.circular(28),
+              clipBehavior: Clip.antiAlias,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _Brand(name: session?.companyName ?? 'Courier Pro', logoUrl: session?.companyLogo),
-                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(14, 18, 14, 18),
+                    decoration: const BoxDecoration(gradient: brandGradient),
+                    child: _Brand(name: session?.companyName ?? 'Courier Pro', logoUrl: session?.companyLogo),
+                  ),
                   Expanded(
-                    child: ListView(
-                      padding: EdgeInsets.zero,
-                      children: [
-                        _Pill(
-                          title: 'Dashboard',
-                          icon: Icons.dashboard_outlined,
-                          active: location == '/home',
-                          onTap: () => go('/home', tab: true),
-                        ),
-                        if (vendor) ...[
-                          const _Heading('Vendor'),
-                          _Pill(
-                            title: 'Pickup Requests',
-                            icon: Icons.local_shipping_outlined,
-                            active: location == '/pickups',
-                            onTap: () => go('/pickups', tab: true),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            child: ListView(
+                              padding: const EdgeInsets.only(top: 12),
+                              children: [
+                                _Pill(
+                                  title: 'Dashboard',
+                                  icon: Icons.dashboard_outlined,
+                                  active: location == '/home',
+                                  onTap: () => go('/home', tab: true),
+                                ),
+                                if (vendor) ...[
+                                  const _Heading('Vendor'),
+                                  _Pill(
+                                    title: 'Pickup Requests',
+                                    icon: Icons.inventory_2_outlined,
+                                    color: AppColors.indigo,
+                                    active: location == '/pickups',
+                                    onTap: () => go('/pickups', tab: true),
+                                  ),
+                                  _Pill(
+                                    title: 'Earnings & Billing',
+                                    icon: Icons.payments_outlined,
+                                    color: AppColors.amber,
+                                    active: location == '/vendor/earnings',
+                                    onTap: () => go('/vendor/earnings'),
+                                  ),
+                                ],
+                                const _Heading('Operations'),
+                                for (final item in _operations.where(
+                                  // A delivery person's app is Home, their run and POD capture: nothing else is reachable.
+                                  (i) => deliveryPerson
+                                      ? i.route == '/pod' && can(i.permission)
+                                      : can(i.permission) && (!vendor || i.vendor),
+                                ))
+                                  _Pill(
+                                    title: item.title,
+                                    icon: item.icon,
+                                    color: item.color,
+                                    active:
+                                        item.tab &&
+                                        location == item.route &&
+                                        item.title != 'Manifest Receive (In-scan)',
+                                    onTap: () => go(item.route, tab: item.tab),
+                                  ),
+                                if (walletAccess.view && !deliveryPerson) ...[
+                                  const _Heading('Finance'),
+                                  for (final (title, icon, route, color) in finance)
+                                    _Pill(
+                                      title: title,
+                                      icon: icon,
+                                      color: color,
+                                      active: location == route,
+                                      onTap: () => go(route),
+                                    ),
+                                ],
+                              ],
+                            ),
                           ),
+                          const SizedBox(height: 12),
+                          _UserCard(
+                            name: session?.displayName ?? '',
+                            role: session?.roles.map(_roleLabel).firstOrNull,
+                            branch: short ? null : branch?.label,
+                            email: short ? null : session?.email,
+                            wallet: short || wallet == null ? null : Fmt.money(wallet.available),
+                          ),
+                          const SizedBox(height: 6),
                           _Pill(
-                            title: 'Earnings & Billing',
-                            icon: Icons.payments_outlined,
-                            active: location == '/vendor/earnings',
-                            onTap: () => go('/vendor/earnings'),
+                            title: 'Sign out',
+                            icon: Icons.logout,
+                            color: AppColors.neutral,
+                            onTap: () async {
+                              // On duty: end it while the token is still valid, so the server stops expecting points.
+                              if (ref.read(dutyControllerProvider) is OnDuty) {
+                                final ok = await confirmAction(
+                                  context,
+                                  title: 'End duty and sign out?',
+                                  message: 'Location sharing stops and you will need your password to sign in again.',
+                                  confirmLabel: 'End duty and sign out',
+                                );
+                                if (!ok) return;
+                                final ended = await ref.read(dutyControllerProvider.notifier).end();
+                                if (!ended) {
+                                  if (!context.mounted) return;
+                                  final anyway = await confirmAction(
+                                    context,
+                                    title: 'Duty not closed on the server',
+                                    message:
+                                        'Location sharing has stopped on this phone, but the server could not be reached. '
+                                        'Your duty will be closed when you next sign in.',
+                                    confirmLabel: 'Sign out anyway',
+                                  );
+                                  if (!anyway) return;
+                                }
+                                await ref.read(authControllerProvider.notifier).logout();
+                                return;
+                              }
+                              final ok = await confirmAction(
+                                context,
+                                title: 'Sign out?',
+                                message: 'You will need your password to sign in again.',
+                                confirmLabel: 'Sign out',
+                              );
+                              if (ok) await ref.read(authControllerProvider.notifier).logout();
+                            },
                           ),
                         ],
-                        const _Heading('Operations'),
-                        for (final item in _operations.where(
-                          // A delivery person's app is Home, their run and POD capture: nothing else is reachable.
-                          (i) => deliveryPerson
-                              ? i.route == '/pod' && can(i.permission)
-                              : can(i.permission) && (!vendor || i.vendor),
-                        ))
-                          _Pill(
-                            title: item.title,
-                            icon: item.icon,
-                            active: item.tab && location == item.route && item.title != 'Manifest Receive (In-scan)',
-                            onTap: () => go(item.route, tab: item.tab),
-                          ),
-                        if (walletAccess.view && !deliveryPerson) ...[
-                          const _Heading('Finance'),
-                          for (final (title, icon, route) in finance)
-                            _Pill(title: title, icon: icon, active: location == route, onTap: () => go(route)),
-                        ],
-                      ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  _UserCard(
-                    name: session?.displayName ?? '',
-                    role: session?.roles.map(_roleLabel).firstOrNull,
-                    branch: branch?.label,
-                    email: session?.email,
-                    wallet: wallet == null ? null : Fmt.money(wallet.available),
-                  ),
-                  const SizedBox(height: 6),
-                  _Pill(
-                    title: 'Sign out',
-                    icon: Icons.logout,
-                    onTap: () async {
-                      // On duty: end it while the token is still valid, so the server stops expecting points.
-                      if (ref.read(dutyControllerProvider) is OnDuty) {
-                        final ok = await confirmAction(
-                          context,
-                          title: 'End duty and sign out?',
-                          message: 'Location sharing stops and you will need your password to sign in again.',
-                          confirmLabel: 'End duty and sign out',
-                        );
-                        if (!ok) return;
-                        final ended = await ref.read(dutyControllerProvider.notifier).end();
-                        if (!ended) {
-                          if (!context.mounted) return;
-                          final anyway = await confirmAction(
-                            context,
-                            title: 'Duty not closed on the server',
-                            message:
-                                'Location sharing has stopped on this phone, but the server could not be reached. '
-                                'Your duty will be closed when you next sign in.',
-                            confirmLabel: 'Sign out anyway',
-                          );
-                          if (!anyway) return;
-                        }
-                        await ref.read(authControllerProvider.notifier).logout();
-                        return;
-                      }
-                      final ok = await confirmAction(
-                        context,
-                        title: 'Sign out?',
-                        message: 'You will need your password to sign in again.',
-                        confirmLabel: 'Sign out',
-                      );
-                      if (ok) await ref.read(authControllerProvider.notifier).logout();
-                    },
                   ),
                 ],
               ),
@@ -270,7 +302,7 @@ class _Brand extends StatelessWidget {
             width: 38,
             height: 38,
             padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(color: AppColors.sidebarPillBg, borderRadius: BorderRadius.circular(10)),
+            decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10)),
             child: CompanyLogo(name: name, url: logoUrl, size: 32),
           )
         else
@@ -278,10 +310,10 @@ class _Brand extends StatelessWidget {
             width: 38,
             height: 38,
             alignment: Alignment.center,
-            decoration: const BoxDecoration(color: AppColors.sidebarPillBg, shape: BoxShape.circle),
+            decoration: const BoxDecoration(color: AppColors.surface, shape: BoxShape.circle),
             child: Text(
               _initials(name),
-              style: const TextStyle(color: AppColors.sidebarPillFg, fontWeight: FontWeight.w800, fontSize: 15),
+              style: const TextStyle(color: AppColors.primaryDark, fontWeight: FontWeight.w800, fontSize: 15),
             ),
           ),
         const SizedBox(width: 12),
@@ -290,7 +322,7 @@ class _Brand extends StatelessWidget {
             name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: AppColors.sidebarText, fontSize: 17, fontWeight: FontWeight.w700),
+            style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700),
           ),
         ),
       ],
@@ -309,7 +341,7 @@ class _Heading extends StatelessWidget {
     child: Text(
       text.toUpperCase(),
       style: const TextStyle(
-        color: AppColors.sidebarText,
+        color: AppColors.textPrimary,
         fontSize: 11.5,
         fontWeight: FontWeight.w600,
         letterSpacing: 11.5 * 0.12,
@@ -318,14 +350,21 @@ class _Heading extends StatelessWidget {
   );
 }
 
-/// One menu item: a full-width pill. The active item is the only solid white pill.
+/// One menu item: a full-width pill. The active item is the only tinted pill.
 class _Pill extends StatefulWidget {
-  const _Pill({required this.title, required this.icon, required this.onTap, this.active = false});
+  const _Pill({
+    required this.title,
+    required this.icon,
+    required this.onTap,
+    this.active = false,
+    this.color = AppColors.primary,
+  });
 
   final String title;
   final IconData icon;
   final VoidCallback onTap;
   final bool active;
+  final Color color;
 
   @override
   State<_Pill> createState() => _PillState();
@@ -336,7 +375,7 @@ class _PillState extends State<_Pill> {
 
   @override
   Widget build(BuildContext context) {
-    final fg = widget.active ? AppColors.sidebarPillFg : AppColors.sidebarText;
+    final fg = widget.active ? AppColors.primaryDark : AppColors.textPrimary;
     final pill = StadiumBorder();
     return Padding(
       padding: EdgeInsets.zero,
@@ -348,30 +387,22 @@ class _PillState extends State<_Pill> {
         child: Padding(
           padding: const EdgeInsets.all(2),
           child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(999),
-              boxShadow: widget.active
-                  ? const [BoxShadow(color: AppColors.sidebarPillShadow, blurRadius: 14, offset: Offset(0, 4))]
-                  : null,
-            ),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(999)),
             child: Material(
-              color: widget.active ? AppColors.sidebarPillBg : Colors.transparent,
+              color: widget.active ? AppColors.tint(AppColors.primary) : Colors.transparent,
               shape: pill,
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 customBorder: pill,
                 onTap: widget.onTap,
                 onFocusChange: (f) => setState(() => _focused = f),
-                hoverColor: widget.active ? null : AppColors.sidebarPressed,
-                highlightColor: widget.active ? null : AppColors.sidebarPressed,
-                splashColor: widget.active ? null : AppColors.sidebarPressed,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 44),
+                  constraints: const BoxConstraints(minHeight: 46),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: Row(
                       children: [
-                        Icon(widget.icon, size: 20, color: fg),
+                        IconBadge(widget.icon, color: widget.color, size: 32),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(
@@ -408,7 +439,7 @@ class _UserCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(color: AppColors.sidebarInset, borderRadius: BorderRadius.circular(20)),
+    decoration: BoxDecoration(color: AppColors.field, borderRadius: BorderRadius.circular(20)),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -418,10 +449,10 @@ class _UserCard extends StatelessWidget {
               width: 38,
               height: 38,
               alignment: Alignment.center,
-              decoration: const BoxDecoration(color: AppColors.sidebarPillBg, shape: BoxShape.circle),
+              decoration: const BoxDecoration(color: Color(0xFFFFE3EA), shape: BoxShape.circle),
               child: Text(
                 _initials(name),
-                style: const TextStyle(color: AppColors.sidebarPillFg, fontWeight: FontWeight.w800, fontSize: 14),
+                style: const TextStyle(color: AppColors.primaryDark, fontWeight: FontWeight.w800, fontSize: 14),
               ),
             ),
             const SizedBox(width: 10),
@@ -433,14 +464,14 @@ class _UserCard extends StatelessWidget {
                     name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: AppColors.sidebarText, fontWeight: FontWeight.w700, fontSize: 15),
+                    style: const TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w700, fontSize: 15),
                   ),
                   if (role != null)
                     Text(
                       role!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: AppColors.sidebarText, fontSize: 12),
+                      style: const TextStyle(color: AppColors.textPrimary, fontSize: 12),
                     ),
                 ],
               ),
@@ -467,7 +498,7 @@ class _Line extends StatelessWidget {
     padding: const EdgeInsets.only(top: 6),
     child: Row(
       children: [
-        Icon(icon, size: 16, color: AppColors.sidebarText),
+        Icon(icon, size: 16, color: AppColors.textPrimary),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
@@ -475,7 +506,7 @@ class _Line extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: AppColors.sidebarText,
+              color: AppColors.textPrimary,
               fontSize: 13,
               fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
             ),

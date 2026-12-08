@@ -231,11 +231,11 @@ void main() {
     expect(find.text('FINANCE'), findsNothing);
   });
 
-  testWidgets('run page offers POD and Could not deliver for an out-for-delivery row', (t) async {
+  testWidgets('run page offers Deliver and Could not deliver for an out-for-delivery row', (t) async {
     await pumpSignedInApp(t, server(), roles: const ['DELIVERY_PERSON'], permissions: _perms, overrides: _onDuty());
     await t.tap(find.text('DRS-001'));
     await t.pumpAndSettle();
-    expect(find.text('POD'), findsOneWidget);
+    expect(find.text('Deliver'), findsOneWidget);
     expect(find.text('Could not deliver'), findsOneWidget);
   });
 

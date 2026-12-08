@@ -70,11 +70,10 @@ void main() {
     await tester.pumpWidget(app(adapter, store: store));
     await tester.pumpAndSettle();
 
-    expect(find.text('Test Couriers'), findsOneWidget);
-    expect(find.text('12'), findsWidgets, reason: 'banner and bookings card');
-    expect(find.text('Book Shipment'), findsOneWidget);
-    expect(find.text('Track Shipment'), findsOneWidget);
-    expect(find.text('Manifest Finalize'), findsNothing, reason: 'no MANIFEST_DISPATCH permission');
+    expect(find.text('12'), findsOneWidget, reason: 'booked today');
+    expect(find.text('Book'), findsOneWidget);
+    expect(find.text('Find a shipment'), findsOneWidget);
+    expect(find.text('Dispatch'), findsNothing, reason: 'no MANIFEST_DISPATCH permission');
   });
 
   testWidgets('dashboard fits a small phone with large text', (tester) async {
