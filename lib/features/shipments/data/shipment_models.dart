@@ -234,6 +234,7 @@ class Charges {
     'appointmentDeliveryCharge': 'Appointment delivery',
     'doorDeliveryCharge': 'Door delivery',
     'toPayCharge': 'To-Pay charge',
+    'codCharge': 'COD charge',
   };
 
   static const _adjustmentLabels = {

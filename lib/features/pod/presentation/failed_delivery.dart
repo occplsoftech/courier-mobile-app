@@ -69,7 +69,7 @@ Future<DeliveryAttempt?> recordFailedDelivery(
         builder: (context) => AlertDialog(
           title: const Text('Not confirmed'),
           content: const Text(
-            'The server did not answer in time. The failed attempt may or may not have been recorded.\n\n'
+            'The answer from the server was lost. The failed attempt may or may not have been recorded.\n\n'
             'Open the shipment and check its delivery attempts before trying again, '
             'so the same attempt is not counted twice.',
           ),

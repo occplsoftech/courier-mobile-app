@@ -100,7 +100,18 @@ class _PickupCardState extends ConsumerState<PickupCard> {
         ..invalidate(pickupsProvider)
         ..invalidate(vendorDashboardProvider);
     } on ApiException catch (e) {
-      if (mounted) showSubmitFailure(context, e, title: failTitle);
+      if (mounted) {
+        e.outcomeUnknown
+            ? showSubmitFailure(
+                context,
+                const ApiException(
+                  ApiErrorKind.network,
+                  'The connection dropped. It may already be saved. Check the status of this pickup first.',
+                ),
+                title: 'Not confirmed',
+              )
+            : showSubmitFailure(context, e, title: failTitle);
+      }
       ref.invalidate(pickupsProvider);
     } finally {
       if (mounted) setState(() => _busy = false);

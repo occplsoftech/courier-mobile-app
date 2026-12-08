@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/format.dart';
@@ -159,10 +160,10 @@ class BookingRepository {
 
   /// Read-only on the server (saves nothing), so safe to repeat.
   ///
-  /// A server without `POST /shipments/preview` (backend before V135) answers
+  /// A server without `POST /shipments/preview` answers
   /// 405 or 404; then the app falls back to the freight and pricing previews it
-  /// used before, shown as an estimate. [minimumChargeableKg] feeds only that fallback.
-  Future<BookingPreview> preview(BookingDraft draft, {required String branchId, num? minimumChargeableKg}) async {
+  /// used before, shown as an estimate.
+  Future<BookingPreview> preview(BookingDraft draft, {required String branchId}) async {
     try {
       return await _api.post(
         '/api/v1/shipments/preview',
@@ -171,12 +172,12 @@ class BookingRepository {
       );
     } on ApiException catch (e) {
       if (e.statusCode != 404 && e.statusCode != 405) rethrow;
-      return _estimate(draft, branchId: branchId, minimumChargeableKg: minimumChargeableKg);
+      return _estimate(draft, branchId: branchId);
     }
   }
 
-  Future<BookingPreview> _estimate(BookingDraft draft, {required String branchId, num? minimumChargeableKg}) async {
-    final weight = draft.estimateChargeableWeight(minimumChargeableKg);
+  Future<BookingPreview> _estimate(BookingDraft draft, {required String branchId}) async {
+    final weight = draft.estimateChargeableWeight;
     final results = await Future.wait([
       _api.post(
         '/api/v1/district-level-freight/calculate',
@@ -231,11 +232,13 @@ class BookingRepository {
     );
   }
 
-  /// Not idempotent on the server: never call twice for one draft without
-  /// checking the outcome of the first call.
-  Future<ShipmentDetail> create(BookingDraft draft, {required String branchId}) => _api.post(
-    '/api/v1/shipments',
-    body: draft.toCreateRequest(branchId),
-    parse: (d) => ShipmentDetail.fromJson(jMap(d)),
-  );
+  /// A repeat with the same [requestKey] returns the first shipment. Servers before V235 ignore the
+  /// key and book again, so still check the outcome of a lost call before repeating it.
+  Future<ShipmentDetail> create(BookingDraft draft, {required String branchId, required String requestKey}) =>
+      _api.post(
+        '/api/v1/shipments',
+        body: draft.toCreateRequest(branchId),
+        options: Options(headers: {'Idempotency-Key': requestKey}),
+        parse: (d) => ShipmentDetail.fromJson(jMap(d)),
+      );
 }

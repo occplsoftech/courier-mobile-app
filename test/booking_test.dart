@@ -153,7 +153,9 @@ void main() {
   group('booking screen', () {
     late List<RequestOptions> creates;
     late List<RequestOptions> previews;
+    late List<RequestOptions> estimates;
     late List<RequestOptions> links;
+    var keyReused = false;
 
     Future<FakeResponse> server(RequestOptions r, {required bool timeoutOnCreate, bool oldServer = false}) async {
       switch (r.path) {
@@ -176,6 +178,7 @@ void main() {
             body: ok({
               'content': [
                 {'id': 'pay-1', 'code': 'PAID', 'name': 'Paid'},
+                {'id': 'pay-2', 'code': 'COD', 'name': 'COD', 'cashOnDelivery': true},
               ],
             }),
           );
@@ -183,7 +186,7 @@ void main() {
           return (
             status: 200,
             body: ok({
-              'shipment': {'defaultChargeableWeightKg': 1},
+              'shipment': {'defaultChargeableWeightKg': 15},
               'ewayBill': {'ewayBillMandatoryValue': 50000},
             }),
           );
@@ -204,6 +207,7 @@ void main() {
             ]),
           );
         case '/api/v1/district-level-freight/calculate':
+          estimates.add(r);
           return (
             status: 200,
             body: ok({'destinationCityName': 'Satara', 'totalFreight': 420, 'odaApplicable': false}),
@@ -219,7 +223,7 @@ void main() {
         case '/api/v1/shipments/preview':
           previews.add(r);
           if (oldServer) {
-            // Backend before V135: no preview endpoint; POST is refused on /shipments/{id}.
+            // No preview endpoint: POST is refused on /shipments/{id}.
             return (status: 405, body: errorBody('Method POST is not supported for this endpoint'));
           }
           return (
@@ -234,6 +238,7 @@ void main() {
           );
         case '/api/v1/shipments' when r.method == 'POST':
           creates.add(r);
+          if (keyReused) return (status: 409, body: errorBody('Key used', code: 'IDEMPOTENCY_KEY_REUSED'));
           if (timeoutOnCreate) throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
           return (
             status: 201,
@@ -264,6 +269,7 @@ void main() {
     }) async {
       creates = [];
       previews = [];
+      estimates = [];
       links = [];
       tester.view.physicalSize = const Size(400, 900);
       tester.view.devicePixelRatio = 1;
@@ -355,6 +361,8 @@ void main() {
       await goToReview(tester);
 
       expect(find.text('Estimate'), findsOneWidget);
+      final weight = (estimates.last.data as Map<String, dynamic>)['chargeableWeight'] as num;
+      expect(weight, lessThan(15), reason: 'the server no longer bills the company minimum weight');
       expect(find.text('₹420.00'), findsOneWidget, reason: 'freight from District Level Freight');
       expect(find.text('Net amount'), findsNothing, reason: 'no client-side total');
       await tester.ensureVisible(find.text('Confirm booking'));
@@ -421,6 +429,46 @@ void main() {
       expect(find.text('Booking not confirmed'), findsOneWidget);
       expect(creates, hasLength(1));
       expect(container.read(bookingDraftProvider).senderName, 'Asha Traders');
+
+      // Booked again from the same form: the same request key, so the server does not book it twice.
+      await tester.tap(find.text('Stay here'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm booking'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Book'));
+      await tester.pumpAndSettle();
+      final keys = creates.map((r) => r.headers['Idempotency-Key']).toList();
+      expect(keys.first, matches(RegExp(r'^[A-Za-z0-9_-]{16,80}$')));
+      expect(keys, [keys.first, keys.first]);
+
+      final drafts = container.read(bookingDraftProvider.notifier);
+      drafts.reset();
+      expect(drafts.requestKey, isNot(keys.first), reason: 'a new booking gets a new key');
+    });
+
+    testWidgets('changed after a lost answer, but the first try was saved: says so, then allows a new one', (
+      tester,
+    ) async {
+      await openBooking(tester, timeoutOnCreate: false);
+      keyReused = true;
+      await goToReview(tester);
+
+      await tester.ensureVisible(find.text('Confirm booking'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm booking'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Book'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Already booked'), findsOneWidget);
+      await tester.tap(find.text('Stay here'));
+      await tester.pumpAndSettle();
+      keyReused = false;
+      await tester.tap(find.text('Confirm booking'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Book'));
+      await tester.pumpAndSettle();
+      expect(creates.last.headers['Idempotency-Key'], isNot(creates.first.headers['Idempotency-Key']));
     });
 
     testWidgets('charges show on step 2, before sender and receiver; typing names does not re-price', (tester) async {
@@ -460,6 +508,51 @@ void main() {
       expect(find.text('Standard (STD)'), findsOneWidget);
       expect(find.text('Paid (PAID)'), findsOneWidget);
       expect(find.text('Server price'), findsOneWidget, reason: 'charges load without picking anything');
+    });
+
+    testWidgets('COD asks for the amount the rider collects, then prices and books with it', (tester) async {
+      await openBooking(tester, timeoutOnCreate: false);
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      final cod = find.widgetWithText(TextField, 'COD amount to collect (₹)');
+      expect(cod, findsNothing, reason: 'Paid collects nothing at the door');
+
+      await tester.tap(find.text('Paid (PAID)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('COD (COD)').last);
+      await tester.pumpAndSettle();
+      expect(cod, findsOneWidget);
+      expect(find.text('Enter the COD amount to see charges.'), findsOneWidget);
+      expect(
+        previews.where((r) => (r.data as Map)['paymentModeId'] == 'pay-2'),
+        isEmpty,
+        reason: 'the server refuses COD without an amount',
+      );
+
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter the COD amount the rider collects.'), findsOneWidget);
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+      expect(cod.hitTestable(), findsOneWidget, reason: 'still on the Charges step');
+
+      await tester.enterText(cod, '1500');
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      expect(cod.hitTestable(), findsNothing, reason: 'Next right after typing uses the typed amount');
+      expect((previews.last.data as Map)['codAmount'], 1500);
+
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      expect(find.text('COD: the rider collects ₹1,500.00 from the receiver.'), findsOneWidget);
+      await tester.tap(find.text('Confirm booking'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('collects ₹1,500.00'), findsNWidgets(2), reason: 'summary and confirmation');
+      await tester.tap(find.text('Book'));
+      await tester.pumpAndSettle();
+      final body = creates.single.data as Map<String, dynamic>;
+      expect(body['paymentModeId'], 'pay-2');
+      expect(body['codAmount'], 1500);
     });
 
     testWidgets('ODA applied by the server shows in the ODA box and can be changed; GST in the bill', (tester) async {

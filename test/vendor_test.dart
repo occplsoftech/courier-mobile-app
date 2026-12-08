@@ -163,4 +163,22 @@ void main() {
     );
     expect(find.text('PU-3'), findsOneWidget);
   });
+
+  testWidgets('pickup answer lost: says not confirmed, not "not saved"', (t) async {
+    final normal = server();
+    final c = await pumpSignedInApp(
+      t,
+      (r) async => r.method == 'PATCH'
+          ? throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout)
+          : await normal(r),
+      roles: const ['BRANCH_MANAGER'],
+      permissions: _perms,
+    );
+    unawaited(c.read(routerProvider).push('/pickups'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Accept'));
+    await t.pumpAndSettle();
+    expect(find.text('Not confirmed'), findsOneWidget);
+    await t.pumpAndSettle(const Duration(seconds: 10));
+  });
 }

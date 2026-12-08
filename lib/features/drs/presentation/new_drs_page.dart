@@ -174,7 +174,7 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
         e.outcomeUnknown
             ? const ApiException(
                 ApiErrorKind.timeout,
-                'Not confirmed (server timed out). Check Delivery runs before trying again: '
+                'The answer from the server was lost. Check Delivery runs before trying again: '
                 'shipments already out for delivery cannot be assigned twice.',
               )
             : e,

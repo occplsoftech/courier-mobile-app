@@ -296,7 +296,21 @@ class _ManualMoneySheetState extends ConsumerState<_ManualMoneySheet> {
           );
       if (mounted) Navigator.pop(context, t);
     } on ApiException catch (e) {
-      if (mounted) {
+      if (!mounted) return;
+      if (e.outcomeUnknown) {
+        // The money may have moved. Close the form, so that it is not sent again by habit, and reload the balance.
+        refreshWallet(ref);
+        showSubmitFailure(
+          context,
+          const ApiException(
+            ApiErrorKind.network,
+            'The connection dropped. The entry may already be posted. '
+            'Check the balance and the transactions before entering it again.',
+          ),
+          title: widget.credit ? 'Credit not confirmed' : 'Debit not confirmed',
+        );
+        Navigator.pop(context);
+      } else {
         setState(() => _busy = false);
         showSubmitFailure(context, e, title: widget.credit ? 'Credit failed' : 'Debit failed');
       }

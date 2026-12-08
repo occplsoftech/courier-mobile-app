@@ -8,6 +8,7 @@ import 'package:branch_ops/core/storage/secure_store.dart';
 import 'package:branch_ops/features/auth/application/auth_controller.dart';
 import 'package:branch_ops/features/duty/data/duty_location.dart';
 import 'package:branch_ops/features/pod/data/pod_capture.dart';
+import 'package:branch_ops/features/pod/data/pod_stamp.dart';
 import 'package:branch_ops/features/pod/presentation/proof_photos_section.dart';
 import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
@@ -103,7 +104,7 @@ Future<void> _open(
   String route = '/pod?shipmentId=s1',
   PodFix? fix,
   Future<PodFix?> Function()? locate,
-  Future<Uint8List> Function(Uint8List jpeg, List<String> lines)? stamp,
+  Future<Uint8List> Function(Uint8List jpeg, PodStamp stamp)? stamp,
   List<ImageSource>? picked,
 }) async {
   tester.view.physicalSize = const Size(420, 1800);
@@ -130,7 +131,8 @@ Future<void> _open(
         }),
         podLocationProvider.overrideWithValue(locate ?? () async => fix),
         podClockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 1, 10, 15, 30)),
-        podStampRunnerProvider.overrideWithValue(stamp ?? (jpeg, lines) async => burnStamp(jpeg, lines)),
+        podStampRunnerProvider.overrideWithValue(stamp ?? (jpeg, _) async => burnStamp(jpeg, _overlay)),
+        podSurroundingsProvider.overrideWithValue((_) async => (place: null, map: null)),
         dutyLocationSourceProvider.overrideWithValue(FakeDutyLocation()),
       ],
       child: const BranchOpsApp(),
@@ -152,6 +154,9 @@ OutlinedButton _button(WidgetTester tester, String label) => tester.widget<Outli
   find.ancestor(of: find.text(label), matching: find.byWidgetPredicate((w) => w is OutlinedButton)),
 );
 
+/// Stands in for the drawn stamp: drawing needs real time, which the widget-test clock does not give.
+final _overlay = StampOverlay(Uint8List(4 * 4 * 4), 4, 4);
+
 void main() {
   testWidgets('proof section hidden until out-for-delivery shipment loaded', (tester) async {
     await _open(tester, _Server(), route: '/pod');
@@ -172,14 +177,14 @@ void main() {
   testWidgets('add photo uploads stamped bytes with capture fields', (tester) async {
     final server = _Server(roles: ['DELIVERY_PERSON']);
     late Uint8List stamped;
-    List<String>? lines;
+    PodStamp? text;
     await _open(
       tester,
       server,
       fix: const PodFix(lat: 12.9716, lng: 77.5946, accuracyM: 12),
       stamp: (jpeg, l) async {
-        lines = l;
-        return stamped = burnStamp(jpeg, l);
+        text = l;
+        return stamped = burnStamp(jpeg, _overlay);
       },
     );
     await _tap(tester, 'Add photo');
@@ -194,7 +199,7 @@ void main() {
     expect(fields['locationAvailable'], 'true');
     expect(form.files.single.key, 'photo');
     expect(form.files.single.value.length, stamped.length, reason: 'the stamped bytes are sent, not the raw photo');
-    expect(lines, contains('BK-1'), reason: 'the photo stamp shows the shipment number');
+    expect(text!.reference, contains('BK-1'), reason: 'the photo stamp shows the shipment number');
     expect(find.byIcon(Icons.error_outline), findsNothing);
   });
 

@@ -2,6 +2,7 @@ package com.softech.branch_ops
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.location.Geocoder
 import android.net.Uri
 import android.os.Build
 import com.google.mlkit.common.MlKitException
@@ -16,6 +17,8 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.Locale
+import kotlin.concurrent.thread
 
 private const val NOTIFICATION_REQUEST = 7301
 
@@ -43,6 +46,43 @@ class MainActivity : FlutterActivity() {
                     else -> readText(path, result)
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "branch_ops/address")
+            .setMethodCallHandler { call, result ->
+                val lat = call.argument<Double>("lat")
+                val lng = call.argument<Double>("lng")
+                when {
+                    call.method != "lookup" -> result.notImplemented()
+                    lat == null || lng == null -> result.error("bad_position", "No position", null)
+                    else -> lookUpAddress(lat, lng, result)
+                }
+            }
+    }
+
+    /** The phone's own address lookup, for the stamp on a delivery photo. Answers null when it finds nothing. */
+    private fun lookUpAddress(lat: Double, lng: Double, result: MethodChannel.Result) {
+        if (!Geocoder.isPresent()) {
+            result.success(null)
+            return
+        }
+        // The lookup goes over the network and blocks.
+        thread {
+            val found = try {
+                @Suppress("DEPRECATION")
+                Geocoder(applicationContext, Locale("en", "IN")).getFromLocation(lat, lng, 1)?.firstOrNull()
+            } catch (e: Exception) {
+                null
+            }
+            val place = found?.let {
+                mapOf(
+                    "city" to (it.locality ?: it.subAdminArea),
+                    "state" to it.adminArea,
+                    "country" to it.countryName,
+                    "countryCode" to it.countryCode,
+                    "address" to it.getAddressLine(0),
+                )
+            }
+            runOnUiThread { result.success(place) }
+        }
     }
 
     private fun requestNotifications(result: MethodChannel.Result) {

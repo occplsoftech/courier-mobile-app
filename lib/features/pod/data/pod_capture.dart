@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -5,7 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
-import 'package:intl/intl.dart';
+
+import 'pod_stamp.dart';
 
 /// A GPS fix taken while capturing a POD photo.
 class PodFix {
@@ -22,16 +24,6 @@ class PodCapture {
 
   final DateTime capturedAt;
   final PodFix? fix;
-}
-
-/// The three lines burned into the photo: local time, position, tracking number.
-List<String> podStampLines(PodCapture c, String trackingNumber) {
-  final f = c.fix;
-  return [
-    DateFormat('dd MMM yyyy, HH:mm:ss').format(c.capturedAt.toLocal()),
-    f == null ? 'Location not available' : '${f.lat.toStringAsFixed(6)}, ${f.lng.toStringAsFixed(6)} ±${f.accuracyM} m',
-    trackingNumber,
-  ];
 }
 
 /// Longest side of every photo the app uploads.
@@ -61,27 +53,28 @@ img.Image _uprightPhoto(Uint8List bytes) {
 Uint8List compressPhoto(Uint8List bytes) =>
     Uint8List.fromList(img.encodeJpg(_uprightPhoto(bytes), quality: podJpegQuality));
 
-/// Adds a dark strip with white [lines] under the photo and returns a JPEG.
-/// The font is chosen by image width so the text stays readable on a phone photo.
-Uint8List burnStamp(Uint8List jpeg, List<String> lines) {
+/// Lays the drawn stamp over the bottom of the photo and returns a JPEG of the same size as the photo.
+Uint8List burnStamp(Uint8List jpeg, StampOverlay overlay) {
   final photo = _uprightPhoto(jpeg);
-  final font = photo.width >= 1000
-      ? img.arial48
-      : photo.width >= 500
-      ? img.arial24
-      : img.arial14;
-  final lineHeight = font.lineHeight;
-  final pad = (lineHeight / 3).round();
-  final strip = pad + lines.length * (lineHeight + pad ~/ 2) + pad;
-  final out = img.Image(width: photo.width, height: photo.height + strip, numChannels: 3);
-  img.fill(out, color: img.ColorRgb8(0, 0, 0));
-  img.compositeImage(out, photo);
-  var y = photo.height + pad;
-  for (final line in lines) {
-    img.drawString(out, line, font: font, x: pad, y: y, color: img.ColorRgb8(255, 255, 255));
-    y += lineHeight + pad ~/ 2;
+  var stamp = img.Image.fromBytes(
+    width: overlay.width,
+    height: overlay.height,
+    bytes: overlay.rgba.buffer,
+    bytesOffset: overlay.rgba.offsetInBytes,
+    numChannels: 4,
+  );
+  // Never wider than the photo, and never over more than its lower half.
+  final scale = math.min(photo.width / stamp.width, photo.height / 2 / stamp.height);
+  if (scale < 1) {
+    stamp = img.copyResize(
+      stamp,
+      width: math.max(1, (stamp.width * scale).round()),
+      height: math.max(1, (stamp.height * scale).round()),
+      interpolation: img.Interpolation.average,
+    );
   }
-  return Uint8List.fromList(img.encodeJpg(out, quality: podJpegQuality));
+  img.compositeImage(photo, stamp, dstX: (photo.width - stamp.width) ~/ 2, dstY: photo.height - stamp.height);
+  return Uint8List.fromList(img.encodeJpg(photo, quality: podJpegQuality));
 }
 
 /// Best location fix within [limit], or null when permission is refused, the
@@ -107,13 +100,13 @@ final podLocationProvider = Provider<Future<PodFix?> Function()>((ref) => bestFi
 /// Clock for the capture time. Overridable in tests.
 final podClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
 
-Uint8List _stampJob((Uint8List, List<String>) a) => burnStamp(a.$1, a.$2);
+Uint8List _stampJob((Uint8List, StampOverlay) a) => burnStamp(a.$1, a.$2);
 
-/// Burns the stamp off the UI isolate. Overridable in tests (isolates do not
+/// Draws the stamp, then burns it in off the UI isolate. Overridable in tests (isolates do not
 /// finish under the widget-test fake clock).
-final podStampRunnerProvider = Provider<Future<Uint8List> Function(Uint8List jpeg, List<String> lines)>(
+final podStampRunnerProvider = Provider<Future<Uint8List> Function(Uint8List jpeg, PodStamp stamp)>(
   (ref) =>
-      (jpeg, lines) => compute(_stampJob, (jpeg, lines)),
+      (jpeg, stamp) async => compute(_stampJob, (jpeg, await drawStamp(stamp))),
 );
 
 /// A warm-up fix older than this is not used for a capture.
@@ -123,14 +116,23 @@ const podFixMaxAge = Duration(minutes: 2);
 /// fix and the capture stage ("Getting location…" / "Stamping photo…", null when idle). Providers are read once by
 /// the owner, so a fix arriving after the page is gone never touches `ref`.
 class PodCamera extends ChangeNotifier {
-  PodCamera({required this.clock, required this.locate, required this.stamp});
+  PodCamera({required this.clock, required this.locate, required this.lookAround, required this.stamp});
 
   final DateTime Function() clock;
   final Future<PodFix?> Function() locate;
-  final Future<Uint8List> Function(Uint8List jpeg, List<String> lines) stamp;
+
+  /// Address and map of a fix. Never throws and gives up by itself after a few seconds.
+  final Future<PodSurroundings> Function(PodFix fix) lookAround;
+  final Future<Uint8List> Function(Uint8List jpeg, PodStamp stamp) stamp;
 
   Future<PodFix?>? _fix;
   DateTime? _fixAt;
+
+  /// The lookup for the last fix, started as soon as the fix arrives so that the photo rarely waits for it.
+  ({PodFix fix, Future<PodSurroundings> running})? _lookup;
+
+  /// What [_lookup] found; null while it is running.
+  PodSurroundings? _found;
   String? _stage;
   bool _disposed = false;
 
@@ -141,9 +143,29 @@ class PodCamera extends ChangeNotifier {
   Future<PodFix?> warmUp() {
     _fixAt = null;
     return _fix = locate().then((f) {
-      if (f != null) _fixAt = clock();
+      if (f != null) {
+        _fixAt = clock();
+        if (!_disposed) unawaited(_surroundings(f));
+      }
       return f;
     });
+  }
+
+  Future<PodSurroundings> _surroundings(PodFix fix) {
+    final last = _lookup;
+    final found = _found;
+    final same = last != null && identical(last.fix, fix);
+    // Still running, or everything found: no second lookup. A part that was not found (no signal then) is worth
+    // another try, keeping the part that was.
+    if (same && (found == null || (found.place != null && found.map != null))) return last.running;
+    _found = null;
+    final running = lookAround(fix).then((r) {
+      final merged = (place: r.place ?? (same ? found?.place : null), map: r.map ?? (same ? found?.map : null));
+      if (identical(_lookup?.fix, fix)) _found = merged;
+      return merged;
+    });
+    _lookup = (fix: fix, running: running);
+    return running;
   }
 
   /// Forgets the warm-up fix (another shipment is being opened).
@@ -182,9 +204,15 @@ class PodCamera extends ChangeNotifier {
     try {
       final fix = await _freshFix();
       if (gone()) return null;
+      PodSurroundings? around;
+      if (fix != null) {
+        _setStage('Getting address…');
+        around = await _surroundings(fix);
+        if (gone()) return null;
+      }
       _setStage('Stamping photo…');
       final capture = PodCapture(capturedAt: capturedAt, fix: fix);
-      final jpeg = await stamp(photo, podStampLines(capture, trackingNumber));
+      final jpeg = await stamp(photo, PodStamp.of(capture, trackingNumber, place: around?.place, map: around?.map));
       if (gone()) return null;
       return (jpeg: jpeg, capture: capture);
     } finally {

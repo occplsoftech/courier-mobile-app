@@ -190,7 +190,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
           builder: (context) => AlertDialog(
             title: const Text('Not confirmed'),
             content: const Text(
-              'The server did not answer in time. The manifest may have been created.\n\n'
+              'The answer from the server was lost. The manifest may have been created.\n\n'
               'Check Open manifests before trying again.',
             ),
             actions: [

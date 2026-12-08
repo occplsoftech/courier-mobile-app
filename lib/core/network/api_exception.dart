@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 
 import 'api_response.dart';
@@ -13,6 +15,7 @@ class ApiException implements Exception {
     this.errorCode,
     this.fieldErrors = const [],
     this.requestId,
+    this.outcomeUnknown = false,
   });
 
   final ApiErrorKind kind;
@@ -22,9 +25,21 @@ class ApiException implements Exception {
   final List<FieldError> fieldErrors;
   final String? requestId;
 
-  /// True when the request may or may not have reached the server, so a
-  /// non-idempotent call (booking, THC, DRS, deliver) must not be retried blindly.
-  bool get outcomeUnknown => kind == ApiErrorKind.timeout;
+  /// True when the request may have reached the server but no answer came back, so a
+  /// non-idempotent call (booking, THC, DRS, deliver) must not be retried blindly or called failed.
+  final bool outcomeUnknown;
+
+  static bool _maybeDone(DioException e) => switch (e.type) {
+    DioExceptionType.sendTimeout || DioExceptionType.receiveTimeout => true,
+    // dio uses this type while connecting (nothing sent yet, a SocketException) and, with an
+    // HttpException, when the connection closed before the answer.
+    DioExceptionType.connectionError => e.error is HttpException,
+    // Cut after connecting: while sending, waiting or reading the answer.
+    DioExceptionType.unknown => e.error is SocketException || e.error is HttpException,
+    // The gateway lost the server, which may have finished the work.
+    DioExceptionType.badResponse => e.response?.statusCode == 502 || e.response?.statusCode == 504,
+    _ => false,
+  };
 
   factory ApiException.fromDio(DioException e) {
     final status = e.response?.statusCode;
@@ -46,6 +61,9 @@ class ApiException implements Exception {
       case DioExceptionType.connectionError:
         kind = ApiErrorKind.network;
         fallback = 'No connection. Check your internet and try again.';
+      case DioExceptionType.unknown when e.error is IOException:
+        kind = ApiErrorKind.network;
+        fallback = 'The connection dropped. Check your internet and try again.';
       default:
         switch (status) {
           case 400 || 409 || 422:
@@ -76,6 +94,7 @@ class ApiException implements Exception {
       errorCode: parsed?.errorCode,
       fieldErrors: parsed?.errors ?? const [],
       requestId: parsed?.requestId,
+      outcomeUnknown: _maybeDone(e),
     );
   }
 

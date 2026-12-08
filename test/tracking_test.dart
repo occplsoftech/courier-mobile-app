@@ -70,6 +70,7 @@ void main() {
     final c = Charges.fromJson({
       'freight': 400,
       'fuelCharge': 0,
+      'codCharge': 50,
       'gstAmount': 72,
       'discountAmount': 10,
       'applicableChargeLines': [
@@ -78,7 +79,7 @@ void main() {
       'netAmount': 492,
     });
 
-    expect(c.lines.map((l) => (l.label, l.amount)), [('Freight', 400), ('Hamali', 30)]);
+    expect(c.lines.map((l) => (l.label, l.amount)), [('Freight', 400), ('Hamali', 30), ('COD charge', 50)]);
     expect(c.adjustments.map((l) => (l.label, l.amount)), [('Discount', -10), ('GST', 72)]);
     expect(c.netAmount, 492);
   });
