@@ -222,92 +222,95 @@ class _RechargeReportPageState extends ConsumerState<RechargeReportPage> {
               label: const Text('Recharge'),
             )
           : null,
-      body: ResponsiveBody(
-        child: !access.rechargeReport
-            ? const EmptyView(message: 'Your role cannot view the recharge report.', icon: Icons.lock_outline)
-            : RefreshIndicator(
-                onRefresh: () => _load(reset: true),
-                child: ListView(
-                  controller: _scroll,
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-                  children: [
-                    TextField(
-                      controller: _search,
-                      onChanged: (_) {
-                        _debounce?.cancel();
-                        _debounce = Timer(const Duration(milliseconds: 400), () => _load(reset: true));
-                      },
-                      decoration: const InputDecoration(
-                        hintText: 'Search transaction no, order or payment id…',
-                        prefixIcon: Icon(Icons.search),
+      body: HeaderBand(
+        child: ResponsiveBody(
+          child: !access.rechargeReport
+              ? const EmptyView(message: 'Your role cannot view the recharge report.', icon: Icons.lock_outline)
+              : RefreshIndicator(
+                  onRefresh: () => _load(reset: true),
+                  child: ListView(
+                    controller: _scroll,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+                    children: [
+                      TextField(
+                        controller: _search,
+                        onChanged: (_) {
+                          _debounce?.cancel();
+                          _debounce = Timer(const Duration(milliseconds: 400), () => _load(reset: true));
+                        },
+                        decoration: const InputDecoration(
+                          fillColor: AppColors.surface,
+                          hintText: 'Search transaction no, order or payment id…',
+                          prefixIcon: Icon(Icons.search),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    _Chips(
-                      options: const [(null, 'All modes'), ('ONLINE', 'Razorpay'), ('MANUAL', 'Manual')],
-                      selected: _mode,
-                      onSelected: (v) {
-                        setState(() => _mode = v);
-                        _load(reset: true);
-                      },
-                    ),
-                    const SizedBox(height: 6),
-                    _Chips(
-                      options: const [
-                        (null, 'All'),
-                        ('PENDING', 'Pending'),
-                        ('SUCCESS', 'Success'),
-                        ('FAILED', 'Failed'),
-                      ],
-                      selected: _status,
-                      onSelected: (v) {
-                        setState(() => _status = v);
-                        _load(reset: true);
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(child: _DateChip('From', _from, () => _pickDate(true))),
-                        const SizedBox(width: 8),
-                        Expanded(child: _DateChip('To', _to, () => _pickDate(false))),
-                        if (_from != null || _to != null)
-                          IconButton(
-                            tooltip: 'Clear dates',
-                            icon: const Icon(Icons.close),
-                            onPressed: () {
-                              setState(() => _from = _to = null);
-                              _load(reset: true);
-                            },
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '$_total entries · pending ones are re-checked every 2 minutes',
-                      style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
-                    ),
-                    const SizedBox(height: 10),
-                    for (final a in _rows) _AttemptCard(a: a, checking: _checking, onCheck: () => _check(a)),
-                    if (_error != null)
-                      ErrorView(
-                        error: _error!,
-                        onRetry: () => _load(reset: _rows.isEmpty),
-                      )
-                    else if (_loading)
-                      const Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Center(child: CircularProgressIndicator()),
-                      )
-                    else if (_rows.isEmpty)
-                      const EmptyView(
-                        message: 'No recharge attempts. An online recharge started from the wallet appears here.',
-                        icon: Icons.assessment_outlined,
+                      const SizedBox(height: 10),
+                      _Chips(
+                        options: const [(null, 'All modes'), ('ONLINE', 'Razorpay'), ('MANUAL', 'Manual')],
+                        selected: _mode,
+                        onSelected: (v) {
+                          setState(() => _mode = v);
+                          _load(reset: true);
+                        },
                       ),
-                  ],
+                      const SizedBox(height: 6),
+                      _Chips(
+                        options: const [
+                          (null, 'All'),
+                          ('PENDING', 'Pending'),
+                          ('SUCCESS', 'Success'),
+                          ('FAILED', 'Failed'),
+                        ],
+                        selected: _status,
+                        onSelected: (v) {
+                          setState(() => _status = v);
+                          _load(reset: true);
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(child: _DateChip('From', _from, () => _pickDate(true))),
+                          const SizedBox(width: 8),
+                          Expanded(child: _DateChip('To', _to, () => _pickDate(false))),
+                          if (_from != null || _to != null)
+                            IconButton(
+                              tooltip: 'Clear dates',
+                              icon: const Icon(Icons.close),
+                              onPressed: () {
+                                setState(() => _from = _to = null);
+                                _load(reset: true);
+                              },
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        '$_total entries · pending ones are re-checked every 2 minutes',
+                        style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                      ),
+                      const SizedBox(height: 10),
+                      for (final a in _rows) _AttemptCard(a: a, checking: _checking, onCheck: () => _check(a)),
+                      if (_error != null)
+                        ErrorView(
+                          error: _error!,
+                          onRetry: () => _load(reset: _rows.isEmpty),
+                        )
+                      else if (_loading)
+                        const Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      else if (_rows.isEmpty)
+                        const EmptyView(
+                          message: 'No recharge attempts. An online recharge started from the wallet appears here.',
+                          icon: Icons.assessment_outlined,
+                        ),
+                    ],
+                  ),
                 ),
-              ),
+        ),
       ),
     );
   }

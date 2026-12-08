@@ -66,10 +66,7 @@ class PickupsPage extends ConsumerWidget {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        appBar: sectionBar(
-          'Pickup Requests',
-          bottom: sectionTabs(const [Tab(text: 'To do'), Tab(text: 'Done')]),
-        ),
+        appBar: sectionBar('Pickup Requests', bottom: sectionTabs(const ['To do', 'Done'])),
         body: ResponsiveBody(child: TabBarView(children: [list(true), list(false)])),
       ),
     );

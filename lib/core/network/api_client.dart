@@ -41,6 +41,10 @@ class ApiClient {
 
   final Dio _dio;
 
+  /// Goes up whenever a call that can change data ends, also when its answer was lost.
+  /// A page compares it with the value at its last load to see if its figures may be old.
+  int changes = 0;
+
   Future<T> get<T>(String path, {Map<String, dynamic>? query, required T Function(Object? data) parse}) =>
       _send(() => _dio.get<Object?>(path, queryParameters: query), parse);
 
@@ -51,17 +55,20 @@ class ApiClient {
     required T Function(Object? data) parse,
     Options? options,
     ProgressCallback? onSendProgress,
-  }) => _send(
+  }) => _change(
     () =>
         _dio.post<Object?>(path, data: body, queryParameters: query, options: options, onSendProgress: onSendProgress),
     parse,
   );
 
   Future<T> patch<T>(String path, {Object? body, required T Function(Object? data) parse}) =>
-      _send(() => _dio.patch<Object?>(path, data: body), parse);
+      _change(() => _dio.patch<Object?>(path, data: body), parse);
 
   Future<T> delete<T>(String path, {required T Function(Object? data) parse}) =>
-      _send(() => _dio.delete<Object?>(path), parse);
+      _change(() => _dio.delete<Object?>(path), parse);
+
+  Future<T> _change<T>(Future<Response<Object?>> Function() call, T Function(Object? data) parse) =>
+      _send(call, parse).whenComplete(() => changes++);
 
   Future<T> _send<T>(Future<Response<Object?>> Function() call, T Function(Object? data) parse) async {
     try {

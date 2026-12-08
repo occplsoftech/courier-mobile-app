@@ -148,6 +148,7 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
     final picked = await showModalBottomSheet<StaffUser>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => const StaffPickerSheet(),
     );
     if (picked != null && picked.id != _driver?.id) {
@@ -289,17 +290,21 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
 
     return Scaffold(
       appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Manifest Finalize')),
-      body: ResponsiveBody(
-        child: switch (data) {
-          AsyncData(:final value) when _result != null => _ResultView(result: _result!, sheet: value),
-          AsyncData(:final value) when !value.sheet.isOpen => _AlreadyDispatched(manifestId: widget.manifestId),
-          AsyncData(:final value) => _formBody(value, fromHub: branches[value.sheet.bookingBranchId]?.isHub ?? false),
-          AsyncError(:final error) => ErrorView(
-            error: error,
-            onRetry: () => ref.invalidate(loadingSheetDetailProvider(widget.manifestId)),
-          ),
-          _ => const LoadingView(),
-        },
+      body: HeaderBand(
+        // Only the form starts with a card.
+        height: _result == null && (data.value?.sheet.isOpen ?? false) ? 44 : 0,
+        child: ResponsiveBody(
+          child: switch (data) {
+            AsyncData(:final value) when _result != null => _ResultView(result: _result!, sheet: value),
+            AsyncData(:final value) when !value.sheet.isOpen => _AlreadyDispatched(manifestId: widget.manifestId),
+            AsyncData(:final value) => _formBody(value, fromHub: branches[value.sheet.bookingBranchId]?.isHub ?? false),
+            AsyncError(:final error) => ErrorView(
+              error: error,
+              onRetry: () => ref.invalidate(loadingSheetDetailProvider(widget.manifestId)),
+            ),
+            _ => const LoadingView(),
+          },
+        ),
       ),
     );
   }

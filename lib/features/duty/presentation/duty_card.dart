@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/ui.dart';
 import '../application/duty_controller.dart';
 import 'duty_disclosure_page.dart';
 
@@ -76,7 +77,7 @@ class DutyCard extends ConsumerWidget {
         'Off duty',
         [message],
         null,
-        FilledButton.icon(onPressed: start, icon: const Icon(Icons.play_arrow), label: const Text('Start duty')),
+        JobButton.deliver(onPressed: start, icon: Icons.play_arrow, label: 'Start duty'),
       ),
       OffDuty(:final pendingEnd) => (
         AppColors.neutral,
@@ -88,12 +89,12 @@ class DutyCard extends ConsumerWidget {
               : 'Start duty to open your runs. Your location is shared with your branch only while on duty.',
         ],
         null,
-        FilledButton.icon(onPressed: start, icon: const Icon(Icons.play_arrow), label: const Text('Start duty')),
+        JobButton.deliver(onPressed: start, icon: Icons.play_arrow, label: 'Start duty'),
       ),
     };
 
     return Card(
-      margin: const EdgeInsets.only(top: 8, bottom: 4),
+      margin: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -101,10 +102,10 @@ class DutyCard extends ConsumerWidget {
           children: [
             Row(
               children: [
-                Icon(icon, color: color),
-                const SizedBox(width: 10),
+                IconBadge(icon, color: color, size: 44),
+                const SizedBox(width: 12),
                 Expanded(
-                  child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                 ),
               ],
             ),
@@ -113,7 +114,7 @@ class DutyCard extends ConsumerWidget {
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
                   line,
-                  style: TextStyle(color: duty is DutyError ? AppColors.danger : AppColors.textSecondary, fontSize: 13),
+                  style: TextStyle(color: duty is DutyError ? AppColors.danger : AppColors.textSecondary, fontSize: 14),
                 ),
               ),
             if (warning != null)
@@ -121,11 +122,11 @@ class DutyCard extends ConsumerWidget {
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
                   warning,
-                  style: const TextStyle(color: AppColors.danger, fontSize: 13, fontWeight: FontWeight.w600),
+                  style: const TextStyle(color: AppColors.danger, fontSize: 14, fontWeight: FontWeight.w600),
                 ),
               ),
             const SizedBox(height: 12),
-            Align(alignment: Alignment.centerRight, child: button),
+            if (duty is Starting) Center(child: button) else SizedBox(width: double.infinity, child: button),
           ],
         ),
       ),

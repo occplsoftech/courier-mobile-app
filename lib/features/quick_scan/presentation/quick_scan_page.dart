@@ -349,12 +349,17 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
       },
       child: Scaffold(
         appBar: AppBar(flexibleSpace: const AppBarGradient(), title: Text('Quick ${_mode.label}')),
-        body: ResponsiveBody(
-          child: !allowed
-              ? EmptyView(message: 'Your role cannot ${_mode.label.toLowerCase()} shipments.', icon: Icons.lock_outline)
-              : _done != null
-              ? _doneView(_done!)
-              : _scanView(),
+        body: HeaderBand(
+          child: ResponsiveBody(
+            child: !allowed
+                ? EmptyView(
+                    message: 'Your role cannot ${_mode.label.toLowerCase()} shipments.',
+                    icon: Icons.lock_outline,
+                  )
+                : _done != null
+                ? _doneView(_done!)
+                : _scanView(),
+          ),
         ),
       ),
     );
@@ -473,6 +478,7 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
     padding: const EdgeInsets.all(16),
     children: [
       HeroCard(
+        color: AppColors.teal,
         child: Column(
           children: [
             const SizedBox(height: 18),
@@ -483,7 +489,7 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
               style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800),
             ),
             Text(_shipment!.number, style: const TextStyle(color: Colors.white, fontSize: 16)),
-            Text('${d.scanned} of ${d.quantity} packages', style: const TextStyle(color: Colors.white70)),
+            Text('${d.scanned} of ${d.quantity} packages', style: const TextStyle(color: Colors.white)),
           ],
         ),
       ),
@@ -644,6 +650,7 @@ class _ShipmentCard extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         HeroCard(
+          color: AppColors.teal,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -769,7 +776,7 @@ class _Notice extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     margin: const EdgeInsets.only(bottom: 12),
     padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
+    decoration: BoxDecoration(color: AppColors.tint(color), borderRadius: BorderRadius.circular(12)),
     child: Row(
       children: [
         Icon(icon, color: color),

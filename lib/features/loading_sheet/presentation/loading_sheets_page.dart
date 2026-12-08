@@ -32,15 +32,17 @@ class LoadingSheetsPage extends ConsumerWidget {
     return DefaultTabController(
       length: _tabs.length,
       child: Scaffold(
-        appBar: sectionBar('Manifests', bottom: sectionTabs([for (final (_, label) in _tabs) Tab(text: label)])),
+        appBar: sectionBar('Manifests', bottom: sectionTabs([for (final (_, label) in _tabs) label])),
         floatingActionButton: canCreate
-            ? FloatingActionButton.extended(
-                onPressed: () async {
-                  await context.push('/loading-sheets/new');
-                  ref.invalidate(loadingSheetsProvider);
-                },
-                icon: const Icon(Icons.add),
-                label: const Text('Manifest Create'),
+            ? AboveScanButton(
+                child: FloatingActionButton.extended(
+                  onPressed: () async {
+                    await context.push('/loading-sheets/new');
+                    ref.invalidate(loadingSheetsProvider);
+                  },
+                  icon: const Icon(Icons.add),
+                  label: const Text('Manifest Create'),
+                ),
               )
             : null,
         body: ResponsiveBody(
@@ -78,7 +80,7 @@ class _SheetList extends ConsumerWidget {
         onRefresh: refresh,
         child: ListView.separated(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
           itemCount: value.length,
           separatorBuilder: (_, _) => const SizedBox(height: 8),
           itemBuilder: (_, i) => LoadingSheetTile(sheet: value[i]),
@@ -138,7 +140,7 @@ class _Pill extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-    decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(8)),
+    decoration: BoxDecoration(color: AppColors.tint(color), borderRadius: BorderRadius.circular(8)),
     child: Text(
       text,
       style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700),

@@ -106,33 +106,39 @@ class _BookingsListPageState extends ConsumerState<BookingsListPage> {
     return Scaffold(
       appBar: sectionBar('Shipment Search'),
       floatingActionButton: canBook
-          ? FloatingActionButton.extended(
-              onPressed: () async {
-                await context.push('/bookings/new');
-                if (mounted) await _reload();
-              },
-              icon: const Icon(Icons.add),
-              label: const Text('Book'),
+          ? AboveScanButton(
+              child: FloatingActionButton.extended(
+                onPressed: () async {
+                  await context.push('/bookings/new');
+                  if (mounted) await _reload();
+                },
+                icon: const Icon(Icons.add),
+                label: const Text('Book'),
+              ),
             )
           : null,
-      body: ResponsiveBody(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-              child: TextField(
-                controller: _search,
-                onChanged: _onSearchChanged,
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  hintText: 'Search shipment no., name or phone',
-                  prefixIcon: const Icon(Icons.search),
-                  suffixIcon: IconButton(tooltip: 'Scan', icon: const Icon(Icons.qr_code_scanner), onPressed: _scan),
+      body: HeaderBand(
+        fixed: true,
+        child: ResponsiveBody(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: TextField(
+                  controller: _search,
+                  onChanged: _onSearchChanged,
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    hintText: 'Search shipment no., name or phone',
+                    fillColor: AppColors.surface,
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: IconButton(tooltip: 'Scan', icon: const Icon(Icons.qr_code_scanner), onPressed: _scan),
+                  ),
                 ),
               ),
-            ),
-            Expanded(child: _body()),
-          ],
+              Expanded(child: _body()),
+            ],
+          ),
         ),
       ),
     );
@@ -162,7 +168,7 @@ class _BookingsListPageState extends ConsumerState<BookingsListPage> {
       child: ListView.separated(
         controller: _scroll,
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
         itemCount: _items.length + 1,
         separatorBuilder: (_, _) => const SizedBox(height: 8),
         itemBuilder: (context, i) {
@@ -199,42 +205,34 @@ class ShipmentTile extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap ?? () => context.push('/shipments/${s.id}'),
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(width: 4, color: color),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(s.number, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                          ),
-                          StatusBadge(s.status),
-                          ?trailing,
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      RouteStrip(from: s.fromCity ?? '–', to: s.toCity ?? '–'),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 14,
-                        runSpacing: 4,
-                        children: [
-                          if (s.receiverName != null) _Fact(Icons.person_outline, s.receiverName!),
-                          if (s.packages != null) _Fact(Icons.inventory_2_outlined, '${s.packages} pkg'),
-                          if (s.chargeableWeight != null) _Fact(Icons.scale_outlined, Fmt.kg(s.chargeableWeight)),
-                          _Fact(Icons.event_outlined, Fmt.date(s.bookingDate ?? s.createdDate)),
-                        ],
-                      ),
-                    ],
+              Row(
+                children: [
+                  IconBadge(Icons.inventory_2_outlined, color: color, size: 34),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(s.number, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
                   ),
-                ),
+                  StatusBadge(s.status),
+                  ?trailing,
+                ],
+              ),
+              const SizedBox(height: 10),
+              RouteStrip(from: s.fromCity ?? '–', to: s.toCity ?? '–'),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 14,
+                runSpacing: 4,
+                children: [
+                  if (s.receiverName != null) _Fact(Icons.person_outline, s.receiverName!),
+                  if (s.packages != null) _Fact(Icons.inventory_2_outlined, '${s.packages} pkg'),
+                  if (s.chargeableWeight != null) _Fact(Icons.scale_outlined, Fmt.kg(s.chargeableWeight)),
+                  _Fact(Icons.event_outlined, Fmt.date(s.bookingDate ?? s.createdDate)),
+                ],
               ),
             ],
           ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/format.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/scanner_page.dart';
@@ -144,7 +145,7 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
           const ApiException(
             ApiErrorKind.network,
             'The connection dropped. The receipt may already be saved. '
-            'When you have signal, press Confirm receipt again: the app checks before it sends anything.',
+            'When you have signal, press Confirm again: the app checks before it sends anything.',
           ),
           title: 'Receipt not confirmed',
           scene: ResultScene.inScan,
@@ -162,147 +163,188 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
     final data = ref.watch(loadingSheetDetailProvider(widget.manifestId));
     final branches = ref.watch(branchNamesProvider).value ?? const <String, Branch>{};
     final pending = data.value?.onTheWay ?? const <ShipmentSummary>[];
+    final toArrive = pending.where((s) => !_received.contains(s.trackingNumber)).toList();
+    final arrived = pending.where((s) => _received.contains(s.trackingNumber)).toList();
+    final from = branches[data.value?.sheet.bookingBranchId]?.label;
     return Scaffold(
-      appBar: AppBar(flexibleSpace: const AppBarGradient(), title: Text(data.value?.sheet.number ?? 'Receive')),
-      body: ResponsiveBody(
-        child: switch (data) {
-          AsyncData() when _result != null => _ResultView(result: _result!, ticketUnknown: _ticketUnknown),
-          AsyncData(:final value) => Column(
-            children: [
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    HeroCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+      appBar: AppBar(
+        flexibleSpace: const AppBarGradient(),
+        title: TwoLineTitle(above: data.value?.sheet.number, title: from == null ? 'Receive parcels' : 'From $from'),
+      ),
+      bottomNavigationBar: pending.isEmpty || _result != null
+          ? null
+          : BottomAction(
+              child: FilledButton(
+                onPressed: _received.isEmpty || _submitting ? null : () => _confirm(data.requireValue),
+                child: _submitting
+                    ? const ButtonSpinner()
+                    : Text(
+                        _received.isEmpty
+                            ? 'Scan a parcel to start'
+                            : 'Confirm ${Fmt.count(_received.length, 'parcel')}',
+                      ),
+              ),
+            ),
+      body: switch (data) {
+        AsyncData() when _result != null => ResponsiveBody(
+          child: _ResultView(result: _result!, ticketUnknown: _ticketUnknown),
+        ),
+        AsyncData(:final value) => HeaderBand(
+          child: ResponsiveBody(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              children: [
+                if (pending.isEmpty)
+                  const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Row(
                         children: [
-                          const Text(
-                            'INCOMING FROM',
-                            style: TextStyle(color: Colors.white70, fontSize: 12, letterSpacing: 1),
-                          ),
-                          Text(
-                            branches[value.sheet.bookingBranchId]?.label ?? '–',
-                            style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
-                          ),
-                          const SizedBox(height: 14),
-                          Row(
-                            children: [
-                              Text(
-                                '${_received.length} / ${pending.length}',
-                                style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800),
-                              ),
-                              const SizedBox(width: 8),
-                              const Text('received', style: TextStyle(color: Colors.white70)),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(6),
-                            child: LinearProgressIndicator(
-                              value: pending.isEmpty ? 0 : _received.length / pending.length,
-                              minHeight: 8,
-                              backgroundColor: Colors.white24,
-                              color: Colors.white,
+                          IconBadge(Icons.check, color: AppColors.green, size: 46),
+                          SizedBox(width: 14),
+                          Expanded(
+                            child: Text(
+                              'Nothing is left to receive on this manifest.',
+                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                             ),
                           ),
                         ],
                       ),
                     ),
-                    if (pending.isEmpty)
-                      const InfoBanner(
-                        icon: Icons.check_circle_outline,
-                        text: 'Nothing is left to receive on this manifest.',
-                        color: AppColors.success,
-                      )
-                    else ...[
-                      TextField(
-                        controller: _scan,
-                        onSubmitted: (v) => _mark(v, value),
-                        decoration: scanDecoration(
-                          'Scan or type shipment no. received',
-                          onScan: () async {
-                            final v = await ScannerPage.scan(context);
-                            if (v != null && mounted) _mark(v, value);
-                          },
-                        ),
+                  )
+                else ...[
+                  _Progress(done: arrived.length, total: pending.length),
+                  const SizedBox(height: 14),
+                  JobButton.scan(
+                    label: 'Scan parcel',
+                    icon: Icons.qr_code_scanner,
+                    onPressed: () async {
+                      final v = await ScannerPage.scan(context);
+                      if (v != null && mounted) _mark(v, value);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _scan,
+                    textCapitalization: TextCapitalization.characters,
+                    onSubmitted: (v) => _mark(v, value),
+                    decoration: const InputDecoration(
+                      hintText: 'Or type the shipment no.',
+                      fillColor: AppColors.surface,
+                      prefixIcon: Icon(Icons.keyboard_outlined),
+                    ),
+                  ),
+                  if (toArrive.isNotEmpty) ...[
+                    GroupHeading(
+                      'Still to arrive',
+                      trailing: TextButton(
+                        onPressed: () => setState(() => _received.addAll(pending.map((s) => s.trackingNumber))),
+                        child: const Text('All arrived'),
                       ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: SectionTitle(
-                              '${_received.length} of ${pending.length} received',
-                              icon: Icons.move_to_inbox_outlined,
-                              color: AppColors.teal,
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: () => setState(() {
-                              if (_received.length == pending.length) {
-                                _received.clear();
-                              } else {
-                                _received.addAll(pending.map((s) => s.trackingNumber));
-                              }
-                            }),
-                            child: Text(_received.length == pending.length ? 'Clear all' : 'All arrived'),
-                          ),
-                        ],
-                      ),
-                      for (final s in pending)
-                        PickTile(
-                          selected: _received.contains(s.trackingNumber),
-                          onChanged: (v) =>
-                              setState(() => v ? _received.add(s.trackingNumber) : _received.remove(s.trackingNumber)),
-                          title: s.number,
-                          color: AppColors.teal,
-                          lines: [
-                            Text(
-                              [s.receiverName, s.toCity].nonNulls.join(' · '),
-                              style: const TextStyle(color: AppColors.textSecondary),
-                            ),
-                          ],
-                        ),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: _remarks,
-                        decoration: const InputDecoration(labelText: 'Remarks (optional)'),
-                      ),
-                    ],
-                    for (final s in value.shipments.where((s) => !pending.contains(s)))
-                      ListTile(title: Text(s.number), trailing: StatusBadge(s.status)),
+                    ),
+                    for (final s in toArrive) _tile(s, received: false),
                   ],
+                  if (arrived.isNotEmpty) ...[
+                    GroupHeading(
+                      'Arrived',
+                      trailing: TextButton(onPressed: () => setState(_received.clear), child: const Text('Clear all')),
+                    ),
+                    for (final s in arrived) _tile(s, received: true),
+                  ],
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _remarks,
+                    decoration: const InputDecoration(labelText: 'Remarks (optional)', fillColor: AppColors.surface),
+                  ),
+                ],
+                if (value.shipments.length > pending.length) ...[
+                  const GroupHeading('Not waiting for receipt'),
+                  for (final s in value.shipments.where((s) => !pending.contains(s)))
+                    ListTile(title: Text(s.number), trailing: StatusBadge(s.status)),
+                ],
+              ],
+            ),
+          ),
+        ),
+        AsyncError(:final error) => ErrorView(
+          error: error,
+          onRetry: () => ref.invalidate(loadingSheetDetailProvider(widget.manifestId)),
+        ),
+        _ => const LoadingView(),
+      },
+    );
+  }
+
+  Widget _tile(ShipmentSummary s, {required bool received}) => PickTile(
+    selected: received,
+    onChanged: (v) => setState(() => v ? _received.add(s.trackingNumber) : _received.remove(s.trackingNumber)),
+    title: s.number,
+    color: AppColors.teal,
+    icon: Icons.inventory_2_outlined,
+    iconColor: AppColors.orange,
+    lines: [
+      Text([s.receiverName, s.toCity].nonNulls.join(' · '), style: const TextStyle(color: AppColors.textSecondary)),
+    ],
+  );
+}
+
+/// Ring with how many have arrived, and how many are left in words.
+class _Progress extends StatelessWidget {
+  const _Progress({required this.done, required this.total});
+
+  final int done;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          SizedBox.square(
+            dimension: 84,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                CircularProgressIndicator(
+                  value: done / total,
+                  strokeWidth: 11,
+                  backgroundColor: AppColors.border,
+                  color: const Color(0xFF12B5A6),
                 ),
-              ),
-              if (pending.isNotEmpty)
-                SafeArea(
-                  top: false,
+                Center(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                    child: FilledButton.icon(
-                      onPressed: _received.isEmpty || _submitting ? null : () => _confirm(value),
-                      icon: _submitting
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
-                            )
-                          : const Icon(Icons.inventory_outlined),
-                      label: Text(_submitting ? 'Saving…' : 'Confirm receipt'),
+                    padding: const EdgeInsets.all(16),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('$done/$total', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
                     ),
                   ),
                 ),
-            ],
+              ],
+            ),
           ),
-          AsyncError(:final error) => ErrorView(
-            error: error,
-            onRetry: () => ref.invalidate(loadingSheetDetailProvider(widget.manifestId)),
+          const SizedBox(width: 18),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  done == total ? 'All arrived' : '${Fmt.count(total - done, 'parcel')} left',
+                  style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  done == total ? 'Confirm to finish' : 'Scan each one as it arrives',
+                  style: const TextStyle(color: AppColors.textSecondary),
+                ),
+              ],
+            ),
           ),
-          _ => const LoadingView(),
-        },
+        ],
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _ResultView extends StatelessWidget {

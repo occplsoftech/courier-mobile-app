@@ -178,7 +178,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
                           SectionCard(
                             title: 'Destination',
                             icon: Icons.place_outlined,
-                            color: AppColors.danger,
+                            color: AppColors.orange,
                             children: [_destinationStep()],
                           ),
                           const Padding(
@@ -811,7 +811,7 @@ class _Invoice extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: (p.exact ? AppColors.success : AppColors.warning).withValues(alpha: 0.12),
+                    color: AppColors.tint(p.exact ? AppColors.success : AppColors.warning),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
@@ -1263,7 +1263,7 @@ class _Warning extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Card(
-    color: AppColors.warning.withValues(alpha: 0.08),
+    color: AppColors.tint(AppColors.warning),
     margin: const EdgeInsets.only(bottom: 12),
     child: ListTile(
       leading: const Icon(Icons.warning_amber_rounded, color: AppColors.warning),
@@ -1293,12 +1293,12 @@ class _StepHeader extends StatelessWidget {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    gradient: i == step ? brandGradient : null,
+                    gradient: i == step ? AppColors.gradient(AppColors.primary) : null,
                     color: i < step ? AppColors.success : (i > step ? AppColors.field : null),
                     boxShadow: i == step
                         ? [
                             BoxShadow(
-                              color: AppColors.indigo.withValues(alpha: 0.35),
+                              color: AppColors.primary.withValues(alpha: 0.35),
                               blurRadius: 8,
                               offset: const Offset(0, 3),
                             ),
@@ -1466,6 +1466,7 @@ class _BusinessCustomerPicker extends ConsumerWidget {
       final hit = await showModalBottomSheet<CustomerHit>(
         context: context,
         isScrollControlled: true,
+        useSafeArea: true,
         builder: (_) => const _CustomerSearchSheet(),
       );
       if (hit == null || !context.mounted) return;
@@ -1496,7 +1497,7 @@ class _BusinessCustomerPicker extends ConsumerWidget {
             width: 40,
             height: 40,
             decoration: BoxDecoration(
-              color: picked ? Colors.white24 : AppColors.primary.withValues(alpha: 0.12),
+              color: picked ? Colors.white24 : AppColors.tint(AppColors.primary),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Icon(Icons.business_center_outlined, color: picked ? Colors.white : AppColors.primary),
@@ -1507,7 +1508,7 @@ class _BusinessCustomerPicker extends ConsumerWidget {
           ),
           subtitle: Text(
             picked ? 'Business booking · customer rates' : 'Pick to use their address and pricing',
-            style: TextStyle(color: picked ? Colors.white70 : AppColors.textSecondary),
+            style: TextStyle(color: picked ? Colors.white : AppColors.textSecondary),
           ),
           trailing: picked
               ? IconButton(
@@ -1580,6 +1581,7 @@ class _CustomerSearchSheetState extends ConsumerState<_CustomerSearchSheet> {
                   children: [
                     for (final c in list)
                       ListTile(
+                        leading: const IconBadge(Icons.business_center_outlined, color: AppColors.primary),
                         title: Text(c.name),
                         subtitle: Text([c.code, c.mobile].nonNulls.join(' · ')),
                         onTap: () => Navigator.pop(context, c),
@@ -1676,7 +1678,7 @@ class _ItemCard extends StatelessWidget {
                 height: 28,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: AppColors.purple.withValues(alpha: 0.12),
+                  color: AppColors.tint(AppColors.purple),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
@@ -1691,6 +1693,7 @@ class _ItemCard extends StatelessWidget {
                 IconButton(tooltip: 'Remove package', icon: const Icon(Icons.delete_outline), onPressed: onRemove),
             ],
           ),
+          const SizedBox(height: 10),
           TextFormField(
             initialValue: item.name,
             decoration: const InputDecoration(labelText: 'Description'),
@@ -1922,7 +1925,7 @@ class _Tag extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-    decoration: BoxDecoration(color: color.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(8)),
+    decoration: BoxDecoration(color: AppColors.tint(color), borderRadius: BorderRadius.circular(8)),
     child: Text(
       text,
       style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color),

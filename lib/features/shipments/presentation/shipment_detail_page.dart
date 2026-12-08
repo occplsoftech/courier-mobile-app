@@ -78,15 +78,17 @@ class ShipmentDetailPage extends ConsumerWidget {
               label: const Text('POD'),
             )
           : null,
-      body: ResponsiveBody(
-        child: switch (view) {
-          AsyncData(:final value) => RefreshIndicator(
-            onRefresh: refresh,
-            child: ShipmentViewBody(view: value),
-          ),
-          AsyncError(:final error) => ErrorView(error: error, onRetry: refresh),
-          _ => const LoadingView(),
-        },
+      body: HeaderBand(
+        child: ResponsiveBody(
+          child: switch (view) {
+            AsyncData(:final value) => RefreshIndicator(
+              onRefresh: refresh,
+              child: ShipmentViewBody(view: value),
+            ),
+            AsyncError(:final error) => ErrorView(error: error, onRetry: refresh),
+            _ => const LoadingView(),
+          },
+        ),
       ),
     );
   }
@@ -130,7 +132,7 @@ class ShipmentViewBody extends ConsumerWidget {
                       children: [
                         const Text(
                           'SHIPMENT NO',
-                          style: TextStyle(fontSize: 12, color: Colors.white70, letterSpacing: 1),
+                          style: TextStyle(fontSize: 12, color: Colors.white, letterSpacing: 1),
                         ),
                         SelectableText(
                           s.number,
@@ -257,7 +259,7 @@ class ShipmentViewBody extends ConsumerWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                 decoration: BoxDecoration(
-                  color: AppColors.orange.withValues(alpha: 0.08),
+                  color: AppColors.tint(AppColors.orange),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: InfoRow('Net amount', Fmt.money(c.netAmount), bold: true),
@@ -437,7 +439,7 @@ class _HeroFact extends StatelessWidget {
   Widget build(BuildContext context) => Expanded(
     child: Row(
       children: [
-        Icon(icon, size: 18, color: Colors.white70),
+        Icon(icon, size: 18, color: Colors.white),
         const SizedBox(width: 6),
         Flexible(
           child: Text.rich(
@@ -445,7 +447,7 @@ class _HeroFact extends StatelessWidget {
               children: [
                 TextSpan(
                   text: '$label  ',
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
                 ),
                 TextSpan(
                   text: value,

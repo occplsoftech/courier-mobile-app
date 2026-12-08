@@ -97,6 +97,7 @@ class _WalletTransactionsPageState extends ConsumerState<WalletTransactionsPage>
     final f = await showModalBottomSheet<TxnFilter>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       showDragHandle: true,
       builder: (_) => _FilterSheet(initial: _filter),
     );
@@ -186,62 +187,65 @@ class _WalletTransactionsPageState extends ConsumerState<WalletTransactionsPage>
           ),
         ],
       ),
-      body: ResponsiveBody(
-        child: RefreshIndicator(
-          onRefresh: () => _load(reset: true),
-          child: ListView(
-            controller: _scroll,
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(16),
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _search,
-                      onChanged: _onSearch,
-                      decoration: const InputDecoration(
-                        hintText: 'Search transaction no, reference…',
-                        prefixIcon: Icon(Icons.search),
+      body: HeaderBand(
+        child: ResponsiveBody(
+          child: RefreshIndicator(
+            onRefresh: () => _load(reset: true),
+            child: ListView(
+              controller: _scroll,
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(16),
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _search,
+                        onChanged: _onSearch,
+                        decoration: const InputDecoration(
+                          fillColor: AppColors.surface,
+                          hintText: 'Search transaction no, reference…',
+                          prefixIcon: Icon(Icons.search),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Badge(
-                    isLabelVisible: active > 0,
-                    label: Text('$active'),
-                    child: IconButton.filledTonal(
-                      tooltip: 'Filters',
-                      onPressed: _openFilters,
-                      icon: const Icon(Icons.filter_list),
+                    const SizedBox(width: 10),
+                    Badge(
+                      isLabelVisible: active > 0,
+                      label: Text('$active'),
+                      child: IconButton.filledTonal(
+                        tooltip: 'Filters',
+                        onPressed: _openFilters,
+                        icon: const Icon(Icons.filter_list),
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                '$_total entries${wallet?.branchName == null ? '' : ' · ${wallet!.branchName}'}',
-                style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
-              ),
-              const SizedBox(height: 10),
-              for (final t in _rows)
-                TxnTile(
-                  txn: t,
-                  onTap: () => showTxnDetail(context, ref, t, wallet: wallet),
+                  ],
                 ),
-              if (_error != null)
-                ErrorView(
-                  error: _error!,
-                  onRetry: () => _load(reset: _rows.isEmpty),
-                )
-              else if (_loading)
-                const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (_rows.isEmpty)
-                const EmptyView(message: 'No transactions match.', icon: Icons.receipt_long_outlined),
-            ],
+                const SizedBox(height: 10),
+                Text(
+                  '$_total entries${wallet?.branchName == null ? '' : ' · ${wallet!.branchName}'}',
+                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                ),
+                const SizedBox(height: 10),
+                for (final t in _rows)
+                  TxnTile(
+                    txn: t,
+                    onTap: () => showTxnDetail(context, ref, t, wallet: wallet),
+                  ),
+                if (_error != null)
+                  ErrorView(
+                    error: _error!,
+                    onRetry: () => _load(reset: _rows.isEmpty),
+                  )
+                else if (_loading)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (_rows.isEmpty)
+                  const EmptyView(message: 'No transactions match.', icon: Icons.receipt_long_outlined),
+              ],
+            ),
           ),
         ),
       ),

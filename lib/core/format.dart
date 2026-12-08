@@ -11,6 +11,9 @@ class Fmt {
 
   static String money(num? v) => v == null ? '–' : _money.format(v);
 
+  /// "1 parcel", "3 parcels".
+  static String count(int n, String one) => n == 1 ? '1 $one' : '$n ${one}s';
+
   static String kg(num? v) => v == null ? '–' : '${_trim(v)} kg';
 
   static String dateTime(DateTime? v) => v == null ? '–' : _dateTime.format(v.toLocal());

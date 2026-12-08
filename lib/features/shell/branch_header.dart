@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +8,7 @@ import '../../core/config/env.dart';
 import '../../core/format.dart';
 import '../../core/network/api_client.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/ui.dart';
 import '../auth/application/auth_controller.dart';
 import '../masters/data/masters.dart';
 import '../wallet/application/wallet_state.dart';
@@ -43,88 +42,58 @@ final branchWalletProvider = FutureProvider<BranchWallet?>((ref) async {
       );
 });
 
-/// Top bar on the main screens: a rounded glass bar with a crimson bottom line, so it
-/// reads as one system with the crimson side menu. Menu button, company logo and name,
-/// branch, wallet balance.
+/// "Good morning, Mohan". An account without a name has its e-mail address there, which is not a greeting.
+String greeting(DateTime now, String name) {
+  final part = now.hour < 12
+      ? 'morning'
+      : now.hour < 17
+      ? 'afternoon'
+      : 'evening';
+  final first = name.trim().split(RegExp(r'\s+')).first;
+  return first.isEmpty || first.contains('@') ? 'Good $part' : 'Good $part, $first';
+}
+
+/// Crimson top bar on the main screens: menu button, greeting, branch, wallet balance.
 class BranchHeader extends ConsumerWidget implements PreferredSizeWidget {
   const BranchHeader({super.key});
 
   @override
-  Size get preferredSize => const Size.fromHeight(kToolbarHeight + 16);
+  Size get preferredSize => const Size.fromHeight(kToolbarHeight + 12);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionProvider);
     final branch = (ref.watch(branchNamesProvider).value ?? const {})[session?.operatingBranchId];
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.dark,
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(22),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-              child: Container(
-                height: kToolbarHeight + 4,
-                decoration: BoxDecoration(
-                  color: AppColors.glass,
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Stack(
-                  children: [
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: Container(height: 3, color: AppColors.sidebarPillFg),
+      value: SystemUiOverlayStyle.light,
+      child: DecoratedBox(
+        decoration: const BoxDecoration(gradient: brandGradient),
+        child: Material(
+          type: MaterialType.transparency,
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(4, 4, 16, 4),
+              child: Row(
+                children: [
+                  Builder(
+                    builder: (context) => IconButton(
+                      tooltip: 'Menu',
+                      color: Colors.white,
+                      icon: const Icon(Icons.menu),
+                      onPressed: () => Scaffold.of(context).openDrawer(),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.only(right: 10, bottom: 3),
-                      child: Row(
-                        children: [
-                          Builder(
-                            builder: (context) => IconButton(
-                              tooltip: 'Menu',
-                              color: AppColors.textPrimary,
-                              icon: const Icon(Icons.menu),
-                              onPressed: () => Scaffold.of(context).openDrawer(),
-                            ),
-                          ),
-                          CompanyLogo(name: session?.companyName ?? '', url: session?.companyLogo, size: 34),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  session?.companyName ?? 'Courier Pro',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.textPrimary,
-                                  ),
-                                ),
-                                Text(
-                                  branch?.label ?? 'Your branch',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const WalletChip(),
-                        ],
-                      ),
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: TwoLineTitle(
+                      above: greeting(DateTime.now(), session?.displayName ?? ''),
+                      title: branch?.name ?? 'Your branch',
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: 8),
+                  const WalletChip(),
+                ],
               ),
             ),
           ),
@@ -151,20 +120,17 @@ class WalletChip extends ConsumerWidget {
             if (ref.read(walletAccessProvider).view) context.push('/wallet');
           },
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: AppColors.sidebarPillFg.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(20),
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.account_balance_wallet_outlined, size: 16, color: AppColors.sidebarPillFg),
+                const Icon(Icons.account_balance_wallet_outlined, size: 16, color: AppColors.primaryDark),
                 const SizedBox(width: 6),
                 Text(
                   Fmt.money(w.available),
                   style: TextStyle(
-                    color: w.available < 0 ? AppColors.danger : AppColors.sidebarPillFg,
+                    color: w.available < 0 ? AppColors.danger : AppColors.primaryDark,
                     fontWeight: FontWeight.w700,
                     fontSize: 13,
                   ),
@@ -177,7 +143,7 @@ class WalletChip extends ConsumerWidget {
       AsyncLoading() => const SizedBox(
         width: 18,
         height: 18,
-        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.sidebarPillFg),
+        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
       ),
       _ => const SizedBox.shrink(),
     };
@@ -236,29 +202,25 @@ class CompanyLogo extends ConsumerWidget {
   }
 }
 
-/// White section bar for a tab's own title (and tabs) under the branch header.
+/// A tab's own title (and tabs), joined to the crimson branch header above it.
 PreferredSizeWidget sectionBar(String title, {List<Widget>? actions, PreferredSizeWidget? bottom}) => AppBar(
-  title: Text(
-    title,
-    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.indigo),
-  ),
+  flexibleSpace: const AppBarGradient(),
+  title: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
   automaticallyImplyLeading: false,
-  backgroundColor: AppColors.surface,
-  foregroundColor: AppColors.textPrimary,
-  surfaceTintColor: Colors.transparent,
-  toolbarHeight: 48,
-  elevation: 0,
-  shape: const Border(bottom: BorderSide(color: AppColors.border)),
+  toolbarHeight: 44,
   actions: actions,
   bottom: bottom,
 );
 
-/// Tab bar coloured for [sectionBar].
-TabBar sectionTabs(List<Widget> tabs) => TabBar(
-  labelColor: AppColors.indigo,
-  unselectedLabelColor: AppColors.textSecondary,
-  indicatorColor: AppColors.indigo,
+/// Tab bar for [sectionBar].
+/// A label too long for its tab (small phone, large text) shrinks instead of being cut off.
+TabBar sectionTabs(List<String> labels) => TabBar(
   indicatorWeight: 3,
-  labelStyle: const TextStyle(fontWeight: FontWeight.w700),
-  tabs: tabs,
+  labelPadding: const EdgeInsets.symmetric(horizontal: 8),
+  tabs: [
+    for (final label in labels)
+      Tab(
+        child: FittedBox(fit: BoxFit.scaleDown, child: Text(label)),
+      ),
+  ],
 );

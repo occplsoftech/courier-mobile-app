@@ -18,11 +18,11 @@ void main() {
     _ => (status: 200, body: ok(null)),
   };
 
-  testWidgets('header shows company, branch and wallet balance', (tester) async {
+  testWidgets('header greets and shows branch and wallet balance', (tester) async {
     await pumpSignedInApp(tester, server);
 
-    expect(find.text('Test Couriers'), findsWidgets);
-    expect(find.text('Pune Shivajinagar, Pune'), findsWidgets);
+    expect(find.textContaining(RegExp(r'^Good \w+, Test$')), findsOneWidget);
+    expect(find.text('Pune Shivajinagar'), findsWidgets);
     expect(find.text('₹12,500.50'), findsOneWidget);
     expect(find.text('More'), findsNothing, reason: 'More moved to the side menu');
   });
@@ -33,6 +33,7 @@ void main() {
     await tester.tap(find.byTooltip('Menu'));
     await tester.pumpAndSettle();
 
+    expect(find.text('Test Couriers'), findsOneWidget);
     expect(find.text('Shipment Search'), findsWidgets);
     expect(find.text('Track Shipment'), findsOneWidget);
     expect(find.text('Shipment Booking'), findsNothing, reason: 'no SHIPMENT_CREATE');
@@ -52,6 +53,6 @@ void main() {
       (r) async => r.path == '/api/v1/branch-wallet' ? (status: 404, body: errorBody('No wallet')) : server(r),
     );
     expect(find.byIcon(Icons.account_balance_wallet_outlined), findsNothing);
-    expect(find.text('Test Couriers'), findsWidgets);
+    expect(find.text('Pune Shivajinagar'), findsOneWidget);
   });
 }

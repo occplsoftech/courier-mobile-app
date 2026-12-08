@@ -32,7 +32,7 @@ class EmptyView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      _MessageView(icon: icon, color: AppColors.neutral, message: message, action: action);
+      _MessageView(icon: icon, color: AppColors.indigo, message: message, action: action);
 }
 
 class ErrorView extends StatelessWidget {
@@ -67,19 +67,30 @@ class _MessageView extends StatelessWidget {
   final Widget? action;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 48, color: color),
-          const SizedBox(height: 12),
-          Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15)),
-          if (action != null) ...[const SizedBox(height: 16), action!],
-        ],
-      ),
-    ),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      // Inside a list this stands in a short box; on a page of its own it has the whole height.
+      final short = box.maxHeight < 240;
+      return Center(
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: 24, vertical: short ? 8 : 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: short ? 60 : 88,
+                height: short ? 60 : 88,
+                decoration: BoxDecoration(color: AppColors.tint(color), shape: BoxShape.circle),
+                child: Icon(icon, size: short ? 30 : 42, color: color),
+              ),
+              SizedBox(height: short ? 8 : 14),
+              Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15)),
+              if (action != null) ...[const SizedBox(height: 16), action!],
+            ],
+          ),
+        ),
+      );
+    },
   );
 }
 

@@ -36,27 +36,29 @@ class WalletPage extends ConsumerWidget {
         title: const Text('Branch Wallet'),
         actions: [IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: () => refreshWallet(ref))],
       ),
-      body: ResponsiveBody(
-        child: !access.view
-            ? const EmptyView(message: 'Your role cannot view the branch wallet.', icon: Icons.lock_outline)
-            : RefreshIndicator(
-                onRefresh: refresh,
-                child: ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    if (access.admin) const _BranchPicker(),
-                    switch (summary) {
-                      AsyncData(:final value) => _Body(summary: value, wallet: wallet),
-                      AsyncError(:final error) => ErrorView(error: error, onRetry: () => refreshWallet(ref)),
-                      _ => const Padding(
-                        padding: EdgeInsets.all(48),
-                        child: LoadingView(message: 'Loading wallet…'),
-                      ),
-                    },
-                  ],
+      body: HeaderBand(
+        child: ResponsiveBody(
+          child: !access.view
+              ? const EmptyView(message: 'Your role cannot view the branch wallet.', icon: Icons.lock_outline)
+              : RefreshIndicator(
+                  onRefresh: refresh,
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      if (access.admin) const _BranchPicker(),
+                      switch (summary) {
+                        AsyncData(:final value) => _Body(summary: value, wallet: wallet),
+                        AsyncError(:final error) => ErrorView(error: error, onRetry: () => refreshWallet(ref)),
+                        _ => const Padding(
+                          padding: EdgeInsets.all(48),
+                          child: LoadingView(message: 'Loading wallet…'),
+                        ),
+                      },
+                    ],
+                  ),
                 ),
-              ),
+        ),
       ),
     );
   }
@@ -124,13 +126,14 @@ class _Body extends ConsumerWidget {
       if (access.rechargeReport)
         ('Recharge report', Icons.assessment_outlined, AppColors.orange, () => context.push('/wallet/recharge-report')),
       if (access.manualMoney) ('Credit', Icons.add_circle_outline, AppColors.success, () => manual(true)),
-      if (access.manualMoney) ('Debit', Icons.remove_circle_outline, AppColors.danger, () => manual(false)),
+      if (access.manualMoney) ('Debit', Icons.remove_circle_outline, AppColors.orange, () => manual(false)),
     ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         HeroCard(
+          color: AppColors.green,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -148,10 +151,10 @@ class _Body extends ConsumerWidget {
               const SizedBox(height: 4),
               Text(
                 [s.walletNumber, ?s.branchCode].join(' · '),
-                style: const TextStyle(color: Colors.white70, fontSize: 12),
+                style: const TextStyle(color: Colors.white, fontSize: 12),
               ),
               const SizedBox(height: 18),
-              const Text('AVAILABLE BALANCE', style: TextStyle(color: Colors.white70, fontSize: 11, letterSpacing: 1)),
+              const Text('AVAILABLE BALANCE', style: TextStyle(color: Colors.white, fontSize: 11, letterSpacing: 1)),
               FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
@@ -160,7 +163,7 @@ class _Body extends ConsumerWidget {
                   style: const TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w800),
                 ),
               ),
-              const Text('Spendable now', style: TextStyle(color: Colors.white70, fontSize: 12)),
+              const Text('Spendable now', style: TextStyle(color: Colors.white, fontSize: 12)),
             ],
           ),
         ),
@@ -199,7 +202,7 @@ class _Body extends ConsumerWidget {
               label: "Today's debit",
               amount: s.todayDebit,
               icon: Icons.trending_down,
-              color: AppColors.danger,
+              color: AppColors.orange,
             ),
             BalanceTile(
               label: 'Month credit',
@@ -293,7 +296,7 @@ class _ActionChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: color.withValues(alpha: 0.1),
+    color: AppColors.tint(color),
     borderRadius: BorderRadius.circular(12),
     child: InkWell(
       borderRadius: BorderRadius.circular(12),

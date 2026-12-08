@@ -30,7 +30,7 @@ class VendorEarningsPage extends ConsumerWidget {
         title: const Text('Earnings & Billing'),
         bottom: const TabBar(
           labelColor: Colors.white,
-          unselectedLabelColor: Colors.white70,
+          unselectedLabelColor: Colors.white,
           indicatorColor: Colors.white,
           tabs: [
             Tab(text: 'Earnings'),

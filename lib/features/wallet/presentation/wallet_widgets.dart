@@ -68,7 +68,7 @@ class BalanceTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(color: color.withValues(alpha: 0.09), borderRadius: BorderRadius.circular(14)),
+    decoration: BoxDecoration(color: AppColors.tint(color), borderRadius: BorderRadius.circular(16)),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -116,7 +116,7 @@ class TxnTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = txn.isCredit ? AppColors.success : AppColors.danger;
+    final color = txn.isCredit ? AppColors.success : AppColors.orange;
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       clipBehavior: Clip.antiAlias,
@@ -186,6 +186,7 @@ Future<void> showTxnDetail(BuildContext context, WidgetRef ref, WalletTxn t, {Wa
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       showDragHandle: true,
       builder: (sheet) => SafeArea(
         child: SingleChildScrollView(
@@ -199,7 +200,7 @@ Future<void> showTxnDetail(BuildContext context, WidgetRef ref, WalletTxn t, {Wa
                   style: TextStyle(
                     fontSize: 30,
                     fontWeight: FontWeight.w800,
-                    color: t.isCredit ? AppColors.success : AppColors.danger,
+                    color: t.isCredit ? AppColors.success : AppColors.orange,
                   ),
                 ),
               ),
@@ -238,6 +239,7 @@ Future<WalletTxn?> showManualMoneySheet(BuildContext context, {required bool cre
     showModalBottomSheet<WalletTxn>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       showDragHandle: true,
       builder: (_) => _ManualMoneySheet(credit: credit, wallet: wallet),
     );
@@ -320,7 +322,7 @@ class _ManualMoneySheetState extends ConsumerState<_ManualMoneySheet> {
   @override
   Widget build(BuildContext context) {
     final types = widget.credit ? creditSubTypes : debitSubTypes;
-    final color = widget.credit ? AppColors.success : AppColors.danger;
+    final color = widget.credit ? AppColors.success : AppColors.orange;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(

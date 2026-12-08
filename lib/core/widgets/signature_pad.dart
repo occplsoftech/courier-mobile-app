@@ -2,13 +2,12 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 
 import '../theme/app_theme.dart';
 
 class SignaturePadController extends ChangeNotifier {
   final _strokes = <List<Offset>>[];
-  final _key = GlobalKey();
+  Size _size = Size.zero;
 
   bool get isEmpty => _strokes.every((s) => s.length < 2);
 
@@ -17,13 +16,18 @@ class SignaturePadController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// PNG of the signature on white, or null when nothing was drawn.
+  /// PNG of the signature on white, or null when nothing was drawn. Drawn from the strokes, so it works when the
+  /// pad has been scrolled off the screen.
   Future<Uint8List?> toPng() async {
-    if (isEmpty) return null;
-    final boundary = _key.currentContext?.findRenderObject() as RenderRepaintBoundary?;
-    if (boundary == null) return null;
-    final image = await boundary.toImage(pixelRatio: 2);
+    if (isEmpty || _size.isEmpty) return null;
+    const scale = 2.0;
+    final recorder = ui.PictureRecorder();
+    _Painter(_strokes).paint(Canvas(recorder)..scale(scale), _size);
+    final picture = recorder.endRecording();
+    final image = await picture.toImage((_size.width * scale).ceil(), (_size.height * scale).ceil());
+    picture.dispose();
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
     return bytes?.buffer.asUint8List();
   }
 }
@@ -61,24 +65,26 @@ class _SignaturePadState extends State<SignaturePad> {
       height: widget.height,
       decoration: BoxDecoration(
         border: Border.all(color: AppColors.border),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: RepaintBoundary(
-          key: c._key,
-          child: GestureDetector(
-            onPanStart: (d) => setState(() => c._strokes.add([d.localPosition])),
-            onPanUpdate: (d) => setState(() => c._strokes.last.add(d.localPosition)),
-            child: CustomPaint(
-              painter: _Painter(c._strokes),
-              child: c.isEmpty
-                  ? const Center(
-                      child: Text('Receiver signs here', style: TextStyle(color: AppColors.textSecondary)),
-                    )
-                  : const SizedBox.expand(),
-            ),
-          ),
+        borderRadius: BorderRadius.circular(16),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            c._size = box.biggest;
+            return GestureDetector(
+              onPanStart: (d) => setState(() => c._strokes.add([d.localPosition])),
+              onPanUpdate: (d) => setState(() => c._strokes.last.add(d.localPosition)),
+              child: CustomPaint(
+                painter: _Painter(c._strokes),
+                child: c.isEmpty
+                    ? const Center(
+                        child: Text('Receiver signs here', style: TextStyle(color: AppColors.textSecondary)),
+                      )
+                    : const SizedBox.expand(),
+              ),
+            );
+          },
         ),
       ),
     );
