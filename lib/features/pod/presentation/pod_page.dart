@@ -27,6 +27,7 @@ import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
 import '../data/pod_capture.dart';
 import '../data/pod_draft.dart';
+import '../data/pod_stamp.dart';
 import 'proof_photos_section.dart';
 
 /// Freight to collect for a shipment (net amount of its charges).
@@ -71,6 +72,9 @@ class _PodPageState extends ConsumerState<PodPage> {
   int _loadSeq = 0;
 
   bool _delivering = false;
+
+  /// A delivery was sent and its answer lost: the server may have saved it, so a later refusal proves nothing.
+  bool _maybeDelivered = false;
   ShipmentDetail? _done;
 
   /// What the camera is doing now ("Getting location…" / "Stamping photo…"); null when idle.
@@ -88,6 +92,7 @@ class _PodPageState extends ConsumerState<PodPage> {
     _camera = PodCamera(
       clock: ref.read(podClockProvider),
       locate: ref.read(podLocationProvider),
+      lookAround: ref.read(podSurroundingsProvider),
       stamp: ref.read(podStampRunnerProvider),
     )..addListener(_onCamera);
     if (widget.shipmentId != null) {
@@ -148,6 +153,7 @@ class _PodPageState extends ConsumerState<PodPage> {
       _camera.forgetFix();
       _replacing = false;
       _installed = null;
+      _maybeDelivered = false;
       _signature.clear();
     });
     if (ref.read(sessionProvider)?.isDeliveryPerson ?? false) unawaited(_camera.warmUp());
@@ -355,7 +361,23 @@ class _PodPageState extends ConsumerState<PodPage> {
       if (!mounted) return;
       if (e.outcomeUnknown) {
         // The upload may have landed: check before offering another try.
-        final latest = await ref.read(podRepositoryProvider).latest(s.id).catchError((_) => null);
+        final PodVerification? latest;
+        try {
+          latest = await ref.read(podRepositoryProvider).latest(s.id);
+        } on ApiException {
+          if (mounted) {
+            showSubmitFailure(
+              context,
+              const ApiException(
+                ApiErrorKind.network,
+                'The connection dropped. The POD may already be saved. '
+                'When you have signal, open this shipment again and check before uploading another.',
+              ),
+              title: 'POD not confirmed',
+            );
+          }
+          return;
+        }
         if (!mounted) return;
         final deliveryPerson = ref.read(sessionProvider)?.isDeliveryPerson ?? false;
         if (latest != null && latest.readyFor(deliveryPerson: deliveryPerson) && latest.id != _pod?.id) {
@@ -421,8 +443,26 @@ class _PodPageState extends ConsumerState<PodPage> {
       if (mounted) setState(() => _done = result);
     } on ApiException catch (e) {
       if (!mounted) return;
-      if (e.outcomeUnknown) {
-        final fresh = await ref.read(shipmentRepositoryProvider).byId(s.id).catchError((_) => s);
+      if (e.outcomeUnknown) _maybeDelivered = true;
+      if (_maybeDelivered) {
+        final ShipmentDetail fresh;
+        try {
+          fresh = await ref.read(shipmentRepositoryProvider).byId(s.id);
+        } on ApiException {
+          if (mounted) {
+            showSubmitFailure(
+              context,
+              const ApiException(
+                ApiErrorKind.network,
+                'The connection dropped. The delivery may already be saved. '
+                'When you have signal, open this shipment again and check its status.',
+              ),
+              title: 'Delivery not confirmed',
+              scene: ResultScene.delivery,
+            );
+          }
+          return;
+        }
         if (!mounted) return;
         if (fresh.status == 'DELIVERED') {
           setState(() => _done = fresh);
@@ -615,8 +655,9 @@ class _PodPageState extends ConsumerState<PodPage> {
                 borderRadius: BorderRadius.circular(10),
                 child: Image.memory(
                   _photo!,
-                  height: 220,
-                  fit: BoxFit.cover,
+                  // The whole photo: the stamp lies on its bottom edge.
+                  height: 360,
+                  fit: BoxFit.contain,
                   errorBuilder: (_, _, _) => const Text('Photo could not be shown. Retake it.'),
                 ),
               ),

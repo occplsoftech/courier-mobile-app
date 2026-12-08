@@ -14,6 +14,7 @@ import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../masters/data/masters.dart';
+import '../../pod/data/pod_capture.dart';
 import '../application/wallet_state.dart';
 import '../data/wallet_models.dart';
 import '../data/wallet_repository.dart';
@@ -28,6 +29,9 @@ class TopupRequestPage extends ConsumerStatefulWidget {
   ConsumerState<TopupRequestPage> createState() => _TopupRequestPageState();
 }
 
+/// The server lists a proof under a new signed link each time; only the file name stays the same.
+String? _fileName(String? url) => url == null ? null : Uri.tryParse(url)?.pathSegments.lastOrNull;
+
 class _TopupRequestPageState extends ConsumerState<TopupRequestPage> {
   final _form = GlobalKey<FormState>();
   final _amount = TextEditingController();
@@ -35,6 +39,13 @@ class _TopupRequestPageState extends ConsumerState<TopupRequestPage> {
   Uint8List? _proof;
   bool _proofMissing = false;
   bool _busy = false;
+
+  /// Where the chosen photo was uploaded; null until then.
+  String? _proofUrl;
+
+  /// Proof of a request whose answer got lost. Each upload gets its own file name, so it tells whether that
+  /// request was saved. While set, nothing new is sent before looking.
+  String? _maybeSentProof;
 
   @override
   void dispose() {
@@ -44,12 +55,19 @@ class _TopupRequestPageState extends ConsumerState<TopupRequestPage> {
   }
 
   Future<void> _pick(ImageSource source) async {
-    final file = await ImagePicker().pickImage(source: source, imageQuality: 70, maxWidth: 1600);
-    if (file == null) return;
-    final bytes = await file.readAsBytes();
-    if (mounted) {
+    final Uint8List? bytes;
+    try {
+      bytes = await ref.read(podImagePickerProvider)(source);
+    } catch (_) {
+      if (mounted) {
+        showFailure(context, const ApiException(ApiErrorKind.validation, 'Photo could not be read. Try again.'));
+      }
+      return;
+    }
+    if (bytes != null && mounted) {
       setState(() {
         _proof = bytes;
+        _proofUrl = null;
         _proofMissing = false;
       });
     }
@@ -61,22 +79,58 @@ class _TopupRequestPageState extends ConsumerState<TopupRequestPage> {
     if (_busy || !valid || _proof == null) return;
     setState(() => _busy = true);
     final repo = ref.read(walletRepositoryProvider);
-    try {
-      final url = await repo.uploadTopupProof(_proof!, 'topup-proof-${DateTime.now().millisecondsSinceEpoch}.jpg');
-      await repo.createTopupRequest(
-        branchId: ref.read(walletBranchProvider),
-        amount: num.parse(_amount.text),
-        remarks: _remarks.text.trim().isEmpty ? null : _remarks.text.trim(),
-        proofImageUrl: url,
+    final branchId = ref.read(walletBranchProvider);
+    var checked = true;
+    Future<TopupRequest?> saved() async {
+      final proof = _maybeSentProof;
+      if (proof == null) return null;
+      checked = false;
+      final rows = (await repo.topupRequests(branchId: branchId)).content;
+      checked = true;
+      return rows.where((r) => _fileName(r.proofImageUrl) == _fileName(proof)).firstOrNull;
+    }
+
+    Future<TopupRequest> create() async {
+      final url = _proofUrl ??= await repo.uploadTopupProof(
+        _proof!,
+        'topup-proof-${DateTime.now().millisecondsSinceEpoch}.jpg',
       );
+      try {
+        return await repo.createTopupRequest(
+          branchId: branchId,
+          amount: num.parse(_amount.text),
+          remarks: _remarks.text.trim().isEmpty ? null : _remarks.text.trim(),
+          proofImageUrl: url,
+        );
+      } on ApiException catch (e) {
+        if (!e.outcomeUnknown) rethrow;
+        _maybeSentProof = url;
+        final landed = await saved();
+        if (landed == null) rethrow;
+        return landed;
+      }
+    }
+
+    try {
+      final request = await saved() ?? await create();
       if (!mounted) return;
       ref.invalidate(_topupsProvider);
-      showSubmitSuccess(context, 'Sent to your company admin.', title: 'Top-up requested');
+      showSubmitSuccess(context, '${Fmt.money(request.amount)} sent to your company admin.', title: 'Top-up requested');
       Navigator.of(context).pop();
     } on ApiException catch (e) {
       if (mounted) {
         setState(() => _busy = false);
-        showSubmitFailure(context, e, title: 'Request not sent');
+        checked
+            ? showSubmitFailure(context, e, title: 'Request not sent')
+            : showSubmitFailure(
+                context,
+                const ApiException(
+                  ApiErrorKind.network,
+                  'The connection dropped. The request may already be sent. '
+                  'When you have signal, press Send request again: the app checks before it sends anything.',
+                ),
+                title: 'Request not confirmed',
+              );
       }
     }
   }
@@ -218,7 +272,21 @@ class _TopupRequestsPageState extends ConsumerState<TopupRequestsPage> {
         title: approve ? 'Top-up approved' : 'Request rejected',
       );
     } on ApiException catch (e) {
-      if (mounted) showSubmitFailure(context, e);
+      if (!mounted) return;
+      if (e.outcomeUnknown) {
+        refreshWallet(ref);
+        ref.invalidate(_topupsProvider);
+        showSubmitFailure(
+          context,
+          const ApiException(
+            ApiErrorKind.network,
+            'The connection dropped. Your decision may already be saved. Refresh and check this request first.',
+          ),
+          title: 'Not confirmed',
+        );
+      } else {
+        showSubmitFailure(context, e);
+      }
     } finally {
       if (mounted) setState(() => _deciding = null);
     }

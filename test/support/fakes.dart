@@ -288,3 +288,9 @@ Map<String, dynamic> dutyJson({String id = 'duty-1', String startedAt = '2026-12
   'endReason': null,
   'branchId': 'branch-1',
 };
+
+/// Closes the card that says a submit failed; it stays open until the user does.
+Future<void> closeResultCard(WidgetTester tester) async {
+  await tester.tap(find.text('OK'));
+  await tester.pumpAndSettle();
+}

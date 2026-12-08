@@ -266,7 +266,7 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
         context,
         const ApiException(
           ApiErrorKind.timeout,
-          'The manifest was not finalized (server timed out). You can try again.',
+          'The manifest was not finalized (the connection dropped). You can try again.',
         ),
       );
     } on ApiException {

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:branch_ops/features/loading_sheet/presentation/loading_sheet_detail_page.dart';
 import 'package:branch_ops/core/format.dart';
 import 'package:branch_ops/core/network/api_client.dart';
 import 'package:branch_ops/features/drs/data/drs_repository.dart';
@@ -126,6 +127,136 @@ void main() {
     expect(body['manifestNumber'], 'THC-1');
     expect(find.textContaining('TKT-9'), findsOneWidget);
   });
+
+  testWidgets('receive: a parcel received earlier is not asked for again nor reported missing', (tester) async {
+    RequestOptions? inScan;
+    var secondStatus = 'DISPATCHED';
+    final container = await pumpSignedInApp(tester, permissions: _perms, (r) async {
+      return switch (r.path) {
+        '/api/v1/manifests/m1' => (
+          status: 200,
+          body: ok({'id': 'm1', 'manifestNumber': 'THC-1', 'status': 'DISPATCHED', 'bookingBranchId': 'b0'}),
+        ),
+        '/api/v1/manifests/m1/shipments' => (
+          status: 200,
+          body: ok([
+            {'id': 's1', 'shipmentNumber': 'B1', 'trackingNumber': 'AWB1', 'status': 'IN_SCAN'},
+            {'id': 's2', 'shipmentNumber': 'B2', 'trackingNumber': 'AWB2', 'status': secondStatus},
+          ]),
+        ),
+        '/api/v1/shipment-movement/in-scan' => () {
+          inScan = r;
+          secondStatus = 'IN_SCAN';
+          return (
+            status: 200,
+            body: ok({
+              'results': [
+                {'reference': 'AWB2', 'success': true},
+              ],
+              'successCount': 1,
+              'failureCount': 0,
+            }),
+          );
+        }(),
+        _ => (status: 200, body: ok(null)),
+      };
+    });
+    unawaited(container.read(routerProvider).push('/receive/m1'));
+    await tester.pumpAndSettle();
+    expect(find.text('0 of 1 received'), findsOneWidget);
+    expect(find.text('Received'), findsOneWidget, reason: 'B1 is listed with its status');
+
+    await tester.enterText(find.widgetWithText(TextField, 'Scan or type shipment no. received'), 'AWB1');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.text('0 of 1 received'), findsOneWidget);
+    expect(find.textContaining('B1 needs no receipt'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 10));
+
+    await tester.tap(find.text('All arrived'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 of 1 received'), findsOneWidget);
+    await tester.tap(find.text('Confirm receipt'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('reported missing'), findsNothing);
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+
+    final body = inScan!.data as Map<String, dynamic>;
+    expect(body['trackingNumbers'], ['AWB2']);
+    expect(body['missingTrackingNumbers'] ?? const <String>[], isEmpty);
+
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    container.invalidate(loadingSheetDetailProvider('m1'));
+    unawaited(container.read(routerProvider).push('/receive/m1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nothing is left to receive on this manifest.'), findsOneWidget);
+    expect(find.text('Confirm receipt'), findsNothing);
+  });
+
+  for (final (lands, offline) in [(true, false), (false, false), (true, true)]) {
+    testWidgets('receive, answer lost: saved $lands, offline after it $offline', (tester) async {
+      var sent = 0;
+      var saved = false;
+      var down = false;
+      final container = await pumpSignedInApp(tester, permissions: _perms, (r) async {
+        if (down) throw DioException.connectionError(requestOptions: r, reason: 'offline');
+        switch (r.path) {
+          case '/api/v1/manifests/m1':
+            return (status: 200, body: ok({'id': 'm1', 'manifestNumber': 'THC-1', 'status': 'DISPATCHED'}));
+          case '/api/v1/manifests/m1/shipments':
+            return (
+              status: 200,
+              body: ok([
+                {
+                  'id': 's1',
+                  'shipmentNumber': 'B1',
+                  'trackingNumber': 'AWB1',
+                  'status': saved ? 'IN_SCAN' : 'DISPATCHED',
+                },
+                {'id': 's2', 'shipmentNumber': 'B2', 'trackingNumber': 'AWB2', 'status': 'DISPATCHED'},
+              ]),
+            );
+          case '/api/v1/shipment-movement/in-scan':
+            sent++;
+            saved = lands;
+            down = offline;
+            throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
+          default:
+            return (status: 200, body: ok(null));
+        }
+      });
+      unawaited(container.read(routerProvider).push('/receive/m1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('B1'));
+      await tester.pumpAndSettle();
+
+      Future<void> confirm() async {
+        await tester.tap(find.text('Confirm receipt'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Confirm'));
+        await tester.pumpAndSettle();
+      }
+
+      await confirm();
+      expect(find.text('Receipt not saved'), findsNothing);
+      if (offline) {
+        expect(find.text('Receipt not confirmed'), findsOneWidget);
+        await closeResultCard(tester);
+        down = false;
+        await confirm();
+        expect(sent, 1, reason: 'sending it again would raise a second shortage ticket');
+      }
+      if (lands) {
+        expect(find.text('1 received'), findsOneWidget);
+        expect(find.textContaining('shortage ticket'), findsOneWidget);
+      } else {
+        expect(find.text('Receipt not confirmed'), findsOneWidget);
+        await tester.pumpAndSettle(const Duration(seconds: 10));
+      }
+    });
+  }
 
   testWidgets('new DRS: partner, select all, generate, refused shipment listed', (tester) async {
     final calls = <RequestOptions>[];

@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/format.dart';
@@ -68,6 +70,7 @@ class BookingDraft {
     this.ewayConsigneeGstin = '',
     this.serviceTypeId,
     this.paymentModeId,
+    this.codAmount,
     this.remarks = '',
     this.otherCharges,
     this.doorDeliveryCharge,
@@ -109,6 +112,9 @@ class BookingDraft {
   final String ewayConsigneeGstin;
   final String? serviceTypeId;
   final String? paymentModeId;
+
+  /// What the rider collects from the receiver on a COD payment mode; the server ignores it on any other.
+  final num? codAmount;
   final String remarks;
 
   // Extra charges typed on the Charges step, as on the web booking form. The
@@ -153,10 +159,9 @@ class BookingDraft {
   bool ewayBillNeeded(num? threshold) => threshold != null && (invoiceAmount ?? 0) >= threshold;
 
   /// Chargeable weight for the fallback rate estimate on servers without
-  /// `POST /shipments/preview`, using the server's own rule
-  /// (`ShipmentServiceImpl.summariseWeight`): per item L×W×H/5000 × quantity,
-  /// max(actual, volumetric, company minimum), 3 dp. Estimate input only.
-  num estimateChargeableWeight(num? minimumKg) {
+  /// `POST /shipments/preview`: per item L×W×H/5000 × quantity, max(actual,
+  /// volumetric), 3 dp. No company minimum: the server stopped billing it.
+  num get estimateChargeableWeight {
     double r3(double v) => (v * 1000).roundToDouble() / 1000;
     final actual = r3(totalActualWeight.toDouble());
     var volumetric = 0.0;
@@ -164,9 +169,7 @@ class BookingDraft {
       if (i.hasDimensions) volumetric += r3(i.length! * i.width! * i.height! / 5000) * i.quantity;
     }
     volumetric = r3(volumetric);
-    var chargeable = actual > volumetric ? actual : volumetric;
-    if (minimumKg != null && minimumKg > chargeable) chargeable = minimumKg.toDouble();
-    return chargeable;
+    return actual > volumetric ? actual : volumetric;
   }
 
   Map<String, dynamic> toCreateRequest(String branchId) {
@@ -185,6 +188,7 @@ class BookingDraft {
       'receiverAddress': receiverAddress.trim(),
       'serviceTypeId': serviceTypeId,
       'paymentModeId': paymentModeId,
+      'codAmount': codAmount,
       'deliveryType': deliveryType,
       'numberOfPackages': packageCount,
       'declaredValue': declaredValue,
@@ -237,6 +241,7 @@ class BookingDraft {
     String? ewayConsigneeGstin,
     Object? serviceTypeId = _keep,
     Object? paymentModeId = _keep,
+    Object? codAmount = _keep,
     String? remarks,
     Object? otherCharges = _keep,
     Object? doorDeliveryCharge = _keep,
@@ -272,6 +277,7 @@ class BookingDraft {
     ewayConsigneeGstin: ewayConsigneeGstin ?? this.ewayConsigneeGstin,
     serviceTypeId: serviceTypeId == _keep ? this.serviceTypeId : serviceTypeId as String?,
     paymentModeId: paymentModeId == _keep ? this.paymentModeId : paymentModeId as String?,
+    codAmount: codAmount == _keep ? this.codAmount : codAmount as num?,
     remarks: remarks ?? this.remarks,
     otherCharges: otherCharges == _keep ? this.otherCharges : otherCharges as num?,
     doorDeliveryCharge: doorDeliveryCharge == _keep ? this.doorDeliveryCharge : doorDeliveryCharge as num?,
@@ -295,10 +301,27 @@ class BookingDraftController extends Notifier<BookingDraft> {
   BookingDraft build() {
     // A different user signing in starts with an empty form.
     ref.watch(sessionProvider.select((s) => s?.userId));
+    renewRequestKey();
     return const BookingDraft();
   }
 
   void update(BookingDraft Function(BookingDraft d) change) => state = change(state);
 
-  void reset() => state = const BookingDraft();
+  /// Sent with the booking and kept until the form is cleared, so a booking sent again after its
+  /// answer was lost is not booked twice.
+  String get requestKey => _requestKey ??= _newKey();
+  String? _requestKey;
+
+  /// The next booking is a new one, even with the same details.
+  void renewRequestKey() => _requestKey = null;
+
+  static String _newKey() {
+    final random = Random.secure();
+    return List.generate(32, (_) => random.nextInt(16).toRadixString(16)).join();
+  }
+
+  void reset() {
+    renewRequestKey();
+    state = const BookingDraft();
+  }
 }

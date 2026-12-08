@@ -222,7 +222,19 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
       }
       ref.invalidate(dashboardCountsProvider);
     } on ApiException catch (e) {
-      if (mounted) showSubmitFailure(context, e, title: '${_mode.label} failed', scene: _mode.scene);
+      if (!mounted) return;
+      showSubmitFailure(
+        context,
+        e.outcomeUnknown
+            ? const ApiException(
+                ApiErrorKind.network,
+                'The answer from the server was lost. The scan may already be saved: check the shipment '
+                'when you have signal.',
+              )
+            : e,
+        title: e.outcomeUnknown ? '${_mode.label} not confirmed' : '${_mode.label} failed',
+        scene: _mode.scene,
+      );
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -253,8 +265,13 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
     } on ApiException catch (e) {
       if (!e.outcomeUnknown) rethrow;
       // The answer was lost: read the shipment back rather than guessing.
-      final now = await ref.read(shipmentRepositoryProvider).byId(_shipment!.id);
-      if (now.status == QuickScanMode.inScan.requiredStatus) rethrow;
+      final ShipmentDetail now;
+      try {
+        now = await ref.read(shipmentRepositoryProvider).byId(_shipment!.id);
+      } on ApiException {
+        throw e;
+      }
+      if (now.status == QuickScanMode.inScan.requiredStatus) throw ApiException(e.kind, e.message);
     }
     final failed = result?.results.where((r) => !r.success).firstOrNull;
     if (failed != null) {

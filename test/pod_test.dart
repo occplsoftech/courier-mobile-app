@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:branch_ops/core/network/api_client.dart';
 import 'package:branch_ops/core/network/auth_interceptor.dart';
@@ -8,6 +9,7 @@ import 'package:branch_ops/app.dart';
 import 'package:branch_ops/features/auth/application/auth_controller.dart';
 import 'package:branch_ops/features/duty/data/duty_location.dart';
 import 'package:branch_ops/features/pod/data/pod_capture.dart';
+import 'package:branch_ops/features/pod/data/pod_stamp.dart';
 import 'package:branch_ops/features/pod/data/pod_draft.dart';
 import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
@@ -79,7 +81,7 @@ class _Server {
   final List<String> roles;
 
   /// When set, deliver answers 400 with this message.
-  final String? deliverRefusal;
+  String? deliverRefusal;
   String status;
   Map<String, dynamic>? existingPod;
   final bool uploadTimesOut;
@@ -99,7 +101,25 @@ class _Server {
   /// The delivery person has a DRS run holding s1.
   bool myRun = false;
 
+  /// The signal dies during the next upload or delivery: the server saves it, the answer is lost, and
+  /// with [staysOffline] nothing works after it either.
+  bool dropsAnswer = false;
+  bool staysOffline = false;
+  bool _offline = false;
+
+  void backOnline() => dropsAnswer = staysOffline = _offline = false;
+
   Future<FakeResponse> handle(RequestOptions r) async {
+    if (_offline) throw DioException.connectionError(requestOptions: r, reason: 'offline');
+    final reply = await _handle(r);
+    if (dropsAnswer && (r.path.endsWith('/pod/verify') || r.path.endsWith('/deliver'))) {
+      _offline = staysOffline;
+      throw DioException(requestOptions: r, error: const SocketException('Connection reset by peer'));
+    }
+    return reply;
+  }
+
+  Future<FakeResponse> _handle(RequestOptions r) async {
     switch (r.path) {
       case '/api/v1/auth/refresh':
         return (
@@ -212,7 +232,7 @@ Future<void> _open(
   Future<PodFix?> Function()? locate,
   DateTime Function()? clock,
   Uint8List? photo,
-  Future<Uint8List> Function(Uint8List jpeg, List<String> lines)? stamp,
+  Future<Uint8List> Function(Uint8List jpeg, PodStamp stamp)? stamp,
 }) async {
   tester.view.physicalSize = const Size(420, 1400);
   tester.view.devicePixelRatio = 1;
@@ -238,7 +258,8 @@ Future<void> _open(
         podLocationProvider.overrideWithValue(locate ?? () async => fix),
         podClockProvider.overrideWithValue(clock ?? () => DateTime.utc(2026, 12, 1, 10, 15, 30)),
         // Isolates do not finish under the widget-test fake clock: stamp inline.
-        podStampRunnerProvider.overrideWithValue(stamp ?? (jpeg, lines) async => burnStamp(jpeg, lines)),
+        podStampRunnerProvider.overrideWithValue(stamp ?? (jpeg, _) async => burnStamp(jpeg, _overlay)),
+        podSurroundingsProvider.overrideWithValue((_) async => (place: null, map: null)),
         dutyLocationSourceProvider.overrideWithValue(FakeDutyLocation()),
       ],
       child: const BranchOpsApp(),
@@ -257,6 +278,9 @@ Future<void> _complete(WidgetTester tester) async {
   await tester.tap(find.text('Complete'));
   await tester.pumpAndSettle();
 }
+
+/// Stands in for the drawn stamp: drawing needs real time, which the widget-test clock does not give.
+final _overlay = StampOverlay(Uint8List(4 * 4 * 4), 4, 4);
 
 void main() {
   group('capture fix and feedback', () {
@@ -614,6 +638,60 @@ void main() {
     expect(server.delivers, hasLength(1));
     expect(find.text('Delivered'), findsOneWidget);
     expect(find.textContaining('confirmed by the server'), findsOneWidget);
+  });
+
+  testWidgets('connection drops after the delivery was saved: shows delivered', (tester) async {
+    final server = _Server(existingPod: {'id': 'pod-0', 'verificationStatus': 'PASS'})..dropsAnswer = true;
+    await _open(tester, server);
+
+    await _complete(tester);
+    expect(server.delivers, hasLength(1));
+    expect(find.text('Delivered'), findsOneWidget);
+  });
+
+  testWidgets('connection drops and stays away: says not confirmed, never "not completed"', (tester) async {
+    final server = _Server(existingPod: {'id': 'pod-0', 'verificationStatus': 'PASS'})
+      ..dropsAnswer = true
+      ..staysOffline = true;
+    await _open(tester, server);
+
+    await _complete(tester);
+    expect(find.text('Delivery not confirmed'), findsOneWidget);
+    expect(find.text('Delivery not completed'), findsNothing);
+    await tester.pumpAndSettle(const Duration(seconds: 10));
+  });
+
+  testWidgets('not confirmed, then refused because it is already delivered: shows delivered', (tester) async {
+    final server = _Server(existingPod: {'id': 'pod-0', 'verificationStatus': 'PASS'})
+      ..dropsAnswer = true
+      ..staysOffline = true;
+    await _open(tester, server);
+    await _complete(tester);
+    expect(find.text('Delivery not confirmed'), findsOneWidget);
+    await closeResultCard(tester);
+
+    server
+      ..backOnline()
+      ..deliverRefusal = 'Shipment is DELIVERED';
+    await _complete(tester);
+    expect(find.text('Delivery not completed'), findsNothing);
+    expect(find.text('Delivered'), findsOneWidget);
+  });
+
+  testWidgets('connection drops during the POD upload and stays away: says not confirmed', (tester) async {
+    final server = _Server()
+      ..dropsAnswer = true
+      ..staysOffline = true;
+    await _open(tester, server);
+
+    await tester.tap(find.text('Take photo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Upload POD'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('POD not confirmed'), findsOneWidget);
+    expect(find.text('POD not uploaded'), findsNothing);
+    await tester.pumpAndSettle(const Duration(seconds: 10));
   });
 
   testWidgets('search by AWB from the POD screen', (tester) async {

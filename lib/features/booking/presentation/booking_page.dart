@@ -82,6 +82,10 @@ class _BookingPageState extends ConsumerState<BookingPage> {
       showFailure(context, const ApiException(ApiErrorKind.validation, 'Choose service type and payment mode.'));
       return;
     }
+    if (_step == _stepCharges && _codAmountMissing(_draft, ref.read(paymentModesProvider).value)) {
+      showFailure(context, const ApiException(ApiErrorKind.validation, 'Enter the COD amount the rider collects.'));
+      return;
+    }
     if (_step == _stepShipment &&
         _draft.destinationAreaId == null &&
         ref.read(_areasProvider(_draft.deliveryPincode)).value?.isNotEmpty == true) {
@@ -607,11 +611,10 @@ final _areasProvider = FutureProvider.autoDispose.family<List<PincodeArea>, Stri
 /// booking body with placeholder sender / receiver (pricing never reads them), so
 /// typing names on the parties step does not re-price.
 class _PreviewArgs {
-  _PreviewArgs(this.draft, this.branchId, this.minimumKg) : key = jsonEncode(previewBody(draft, branchId));
+  _PreviewArgs(this.draft, this.branchId) : key = jsonEncode(previewBody(draft, branchId));
 
   final BookingDraft draft;
   final String branchId;
-  final num? minimumKg;
   final String key;
 
   @override
@@ -622,14 +625,20 @@ class _PreviewArgs {
 }
 
 final _previewProvider = FutureProvider.autoDispose.family<BookingPreview, _PreviewArgs>(
-  (ref, a) =>
-      ref.watch(bookingRepositoryProvider).preview(a.draft, branchId: a.branchId, minimumChargeableKg: a.minimumKg),
+  (ref, a) => ref.watch(bookingRepositoryProvider).preview(a.draft, branchId: a.branchId),
 );
 
+bool _isCod(BookingDraft d, List<Option>? modes) =>
+    modes?.where((m) => m.id == d.paymentModeId).firstOrNull?.flags['cashOnDelivery'] == true;
+
+bool _codAmountMissing(BookingDraft d, List<Option>? modes) => _isCod(d, modes) && (d.codAmount ?? 0) <= 0;
+
+/// Null while something the server needs to price the booking is missing.
 _PreviewArgs? _previewArgs(WidgetRef ref, BookingDraft d) {
   final branchId = ref.read(sessionProvider)?.operatingBranchId;
   if (branchId == null || d.serviceTypeId == null || d.paymentModeId == null) return null;
-  return _PreviewArgs(d, branchId, ref.watch(bookingSettingsProvider).value?.minimumChargeableKg);
+  if (_codAmountMissing(d, ref.watch(paymentModesProvider).value)) return null;
+  return _PreviewArgs(d, branchId);
 }
 
 /// Step 3: service, payment mode, optional business customer, and the server's charges.
@@ -641,6 +650,7 @@ class _ChargesStep extends ConsumerWidget {
     final d = ref.watch(bookingDraftProvider);
     final args = _previewArgs(ref, d);
     _selectDefaults(ref, d);
+    final modes = ref.watch(paymentModesProvider).value;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -664,13 +674,31 @@ class _ChargesStep extends ConsumerWidget {
               onRetry: () => ref.invalidate(paymentModesProvider),
               onChanged: (v) => ref.read(bookingDraftProvider.notifier).update((x) => x.copyWith(paymentModeId: v)),
             ),
+            if (_isCod(d, modes)) ...[
+              const SizedBox(height: 12),
+              _DebouncedMoney(
+                label: 'COD amount to collect (₹)',
+                wholeRupees: true,
+                value: d.codAmount,
+                onChanged: (v) => ref.read(bookingDraftProvider.notifier).update((x) => x.copyWith(codAmount: v)),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'The rider collects this from the receiver for the sender.',
+                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              ),
+            ],
           ],
         ),
         const SizedBox(height: 16),
         if (args == null)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Text('Choose service type and payment mode to see charges.'),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              _codAmountMissing(d, modes)
+                  ? 'Enter the COD amount to see charges.'
+                  : 'Choose service type and payment mode to see charges.',
+            ),
           )
         else
           _PreviewCard(args: args, draft: d),
@@ -971,7 +999,8 @@ class _ExtraCharges extends ConsumerWidget {
   }
 }
 
-/// Money field that reports its value 700 ms after typing stops (each value re-prices).
+/// Money field that reports its value 700 ms after typing stops (each value re-prices), or at once when
+/// something else is tapped, so Next sees what was typed.
 class _DebouncedMoney extends StatefulWidget {
   const _DebouncedMoney({
     required this.label,
@@ -979,6 +1008,7 @@ class _DebouncedMoney extends StatefulWidget {
     required this.onChanged,
     this.hint,
     this.serverValue,
+    this.wholeRupees = false,
   });
 
   final String label;
@@ -987,6 +1017,9 @@ class _DebouncedMoney extends StatefulWidget {
 
   /// Shown in the box (editable) while the user has not typed their own amount.
   final num? serverValue;
+
+  /// No paise, at most 9 digits, as the web takes a COD amount.
+  final bool wholeRupees;
   final void Function(num? v) onChanged;
 
   @override
@@ -1014,6 +1047,12 @@ class _DebouncedMoneyState extends State<_DebouncedMoney> {
     }
   }
 
+  void _report() {
+    _timer?.cancel();
+    _timer = null;
+    widget.onChanged(num.tryParse(_ctl.text.trim()));
+  }
+
   static String _plain(num v) => v % 1 == 0 ? v.toInt().toString() : v.toString();
 
   @override
@@ -1026,13 +1065,18 @@ class _DebouncedMoneyState extends State<_DebouncedMoney> {
   @override
   Widget build(BuildContext context) => TextField(
     controller: _ctl,
-    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-    inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[\d.]'))],
+    keyboardType: TextInputType.numberWithOptions(decimal: !widget.wholeRupees),
+    inputFormatters: widget.wholeRupees
+        ? [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(9)]
+        : [FilteringTextInputFormatter.allow(RegExp(r'[\d.]'))],
     decoration: InputDecoration(labelText: widget.label, hintText: widget.hint),
-    onChanged: (v) {
+    onTapOutside: (_) {
+      if (_timer != null) _report();
+    },
+    onChanged: (_) {
       _edited = true;
       _timer?.cancel();
-      _timer = Timer(const Duration(milliseconds: 700), () => widget.onChanged(num.tryParse(v.trim())));
+      _timer = Timer(const Duration(milliseconds: 700), _report);
     },
   );
 }
@@ -1060,13 +1104,16 @@ class _SummaryStepState extends ConsumerState<_SummaryStep> {
       title: 'Confirm booking?',
       message:
           '${d.packageCount} package(s) to ${d.destinationAreaLabel ?? d.deliveryPincode}.\n'
+          '${_isCod(d, ref.read(paymentModesProvider).value) ? 'COD: the rider collects ${Fmt.money(d.codAmount)}.\n' : ''}'
           'The server calculates the final amount and generates the shipment number.',
       confirmLabel: 'Book',
     );
     if (!ok || !mounted || _submitting) return;
     setState(() => _submitting = true);
     try {
-      final shipment = await ref.read(bookingRepositoryProvider).create(d, branchId: branchId);
+      final shipment = await ref
+          .read(bookingRepositoryProvider)
+          .create(d, branchId: branchId, requestKey: ref.read(bookingDraftProvider.notifier).requestKey);
       if (d.pickupId case final pickupId?) await _linkPickup(pickupId, d.pickupNo, shipment);
       ref.read(bookingDraftProvider.notifier).reset();
       ref.invalidate(branchWalletProvider);
@@ -1075,7 +1122,20 @@ class _SummaryStepState extends ConsumerState<_SummaryStep> {
       if (!mounted) return;
       setState(() => _submitting = false);
       if (e.outcomeUnknown) {
-        await _unknownOutcome();
+        await _checkBookings(
+          'Booking not confirmed',
+          'The answer from the server was lost. The shipment may or may not have been booked.\n\n'
+              'Check the Bookings list before booking again, so the same shipment is not booked twice.',
+        );
+      } else if (e.errorCode == 'IDEMPOTENCY_KEY_REUSED') {
+        // An earlier try was saved after all, and the form was changed since. They know now: the next
+        // press books another shipment.
+        ref.read(bookingDraftProvider.notifier).renewRequestKey();
+        await _checkBookings(
+          'Already booked',
+          'Your earlier try was saved, with the details you had entered then.\n\n'
+              'Open Bookings to find that shipment. Booking again from here makes a second one.',
+        );
       } else {
         showSubmitFailure(context, e, title: 'Booking failed');
       }
@@ -1107,16 +1167,12 @@ class _SummaryStepState extends ConsumerState<_SummaryStep> {
     }
   }
 
-  /// The request may have reached the server. Booking again could create a
-  /// duplicate, so send the user to check first.
-  Future<void> _unknownOutcome() => showDialog<void>(
+  /// The shipment may exist already. Booking again could create a duplicate, so send the user to check first.
+  Future<void> _checkBookings(String title, String message) => showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('Booking not confirmed'),
-      content: const Text(
-        'The server did not answer in time. The shipment may or may not have been booked.\n\n'
-        'Check the Bookings list before booking again, so the same shipment is not booked twice.',
-      ),
+      title: Text(title),
+      content: Text(message),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Stay here')),
         FilledButton(
@@ -1150,7 +1206,19 @@ class _SummaryStepState extends ConsumerState<_SummaryStep> {
     final packages = _PackagesCard(draft: d, preview: preview, onEdit: () => widget.onEdit(_stepShipment));
     final charges = args == null
         ? const SizedBox.shrink()
-        : _PreviewCard(args: args, draft: d, showNet: false, onEdit: () => widget.onEdit(_stepCharges));
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_isCod(d, payments)) ...[
+                InfoBanner(
+                  icon: Icons.payments_outlined,
+                  text: 'COD: the rider collects ${Fmt.money(d.codAmount)} from the receiver.',
+                ),
+                const SizedBox(height: 12),
+              ],
+              _PreviewCard(args: args, draft: d, showNet: false, onEdit: () => widget.onEdit(_stepCharges)),
+            ],
+          );
     final net = preview != null && preview.exact ? preview.charges.netAmount : null;
 
     return Column(
