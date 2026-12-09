@@ -195,7 +195,8 @@ class _Today extends ConsumerWidget {
       ),
       Text(
         outAt == null
-            ? '${dayText(istDate(s.now), 'EEE, d MMM')} · Shift starts ${shiftClock(me.shiftStart)}'
+            ? '${dayText(istDate(s.now), 'EEE, d MMM')} · Shift ${shiftClock(me.shiftStart)}'
+                  '${me.shiftEnd == null ? '' : ' to ${shiftClock(me.shiftEnd!)}'}'
             : 'Out at ${istTime(outAt)}',
         textAlign: TextAlign.center,
         style: const TextStyle(color: AppColors.textSecondary, fontSize: 15),
@@ -481,6 +482,8 @@ class _MonthState extends ConsumerState<_Month> {
             TintPill('${m.absent} Absent', color: AppColors.danger),
             const TintPill('Weekly off', color: AppColors.neutral),
             TintPill('${hoursText(m.workedMinutes)} worked', color: AppColors.indigo),
+            if (m.early > 0) TintPill('${m.early} Left early', color: AppColors.orange),
+            if (m.overtimeMinutes > 0) TintPill('${hoursText(m.overtimeMinutes)} overtime', color: AppColors.indigo),
           ],
         ),
       ],
@@ -562,6 +565,13 @@ class _MonthState extends ConsumerState<_Month> {
             padding: const EdgeInsets.only(top: 6),
             child: Text('${hoursText(w)} worked', style: const TextStyle(fontSize: 15)),
           ),
+        if (d.earlyMinutes > 0)
+          Text(
+            'Left ${hoursText(d.earlyMinutes)} early',
+            style: const TextStyle(fontSize: 15, color: AppColors.orange),
+          ),
+        if (d.overtimeMinutes > 0)
+          Text('${hoursText(d.overtimeMinutes)} overtime', style: const TextStyle(fontSize: 15)),
       ],
     ),
   );

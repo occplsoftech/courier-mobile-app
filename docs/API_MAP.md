@@ -180,7 +180,7 @@ No PDF endpoint for label, loading sheet, THC or DRS. See `API_GAPS.md`.
 
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
-| GET | `/me/attendance` | `month=yyyy-MM` (default: this month) | own month, totals, the open In; 403 for anyone who is not company staff |
+| GET | `/me/attendance` | `month=yyyy-MM` (default: this month) | own month, totals, the open In; 403 for anyone who is not company staff. Since V241 also `shiftEnd`, each day's `earlyMinutes` and `overtimeMinutes`, and totals `early` and `overtimeMinutes` (all optional) |
 | POST | `/me/duty/start` | optional `{latitude, longitude, accuracyM, address, source: APP}` | the open session (In; Start duty for a delivery person) |
 | POST | `/me/duty/end` | the same, plus `sessionId` and `at` | the closed session, or no data when none was open |
 | GET | `/attendance` | `from`, `to`, `page`, `size` | staff totals and rows; needs `ATTENDANCE_READ` |
