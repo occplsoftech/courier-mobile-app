@@ -10,6 +10,8 @@ import '../../../core/widgets/result_animation.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../masters/data/masters.dart';
+import '../../quick_scan/data/quick_scan_repository.dart';
+import '../../shipments/data/shipment_repository.dart';
 import '../../shipments/data/shipment_models.dart';
 import '../../thc/data/thc_repository.dart';
 import '../../thc/presentation/staff_picker.dart';
@@ -69,26 +71,84 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
     setState(() {});
   }
 
-  void _addByAwb(String raw) {
+  /// Adds a scanned or typed parcel. One that was dispatched to this branch but not in-scanned yet is in-scanned
+  /// here first (when the user may receive), so a parcel off the truck needs one scan.
+  Future<void> _addByAwb(String raw) async {
     final awb = raw.trim();
     _scan.clear();
     if (awb.isEmpty) return;
-    final s = _list
-        .where((x) => matchesScan(trackingNumber: x.trackingNumber, shipmentNumber: x.shipmentNumber, raw: awb))
-        .firstOrNull;
-    if (s == null) {
-      showFailure(
-        context,
-        ApiException(
-          ApiErrorKind.validation,
-          '$awb is not waiting for delivery here. Receive it first, or check the shipment no.',
-        ),
-      );
+    final s = _find(awb);
+    if (s != null) {
+      setState(() => _selected.add(s.id));
+      showSuccess(context, '${s.number} added.');
       return;
     }
-    setState(() => _selected.add(s.id));
-    showSuccess(context, '${s.number} added.');
+    final notHere = ApiException(
+      ApiErrorKind.validation,
+      '$awb is not waiting for delivery here. Receive it first, or check the shipment no.',
+    );
+    if (_source != DrsSource.branch || !ref.read(quickScanAccessProvider).inScan) {
+      showFailure(context, notHere);
+      return;
+    }
+    try {
+      final found = ShipmentSummary.fromJson((await ref.read(shipmentRepositoryProvider).byAwb(awb)).raw);
+      if (!mounted) return;
+      if (!_inScannable(found.status)) {
+        showFailure(
+          context,
+          _notDispatched.contains(found.status)
+              ? ApiException(
+                  ApiErrorKind.validation,
+                  '${found.number} is not dispatched yet. The sending branch must finalize its manifest first.',
+                )
+              : notHere,
+        );
+        return;
+      }
+      final r = await ref.read(drsRepositoryProvider).inScan(branchId: _branchId, received: [found.trackingNumber]);
+      if (!mounted) return;
+      final outcome = r.results.firstOrNull;
+      if (r.successCount < 1) {
+        showFailure(
+          context,
+          ApiException(
+            ApiErrorKind.validation,
+            '${found.number} could not be in-scanned here: ${outcome?.message ?? 'refused by the server.'}',
+          ),
+        );
+        return;
+      }
+      _list = await ref.read(drsRepositoryProvider).readyForDelivery(_branchId, _source);
+      if (!mounted) return;
+      final added = _find(awb);
+      setState(() {
+        _ready = Future.value(_list);
+        if (added != null) _selected.add(added.id);
+      });
+      showSuccess(
+        context,
+        added != null
+            ? '${added.number} in-scanned and added.'
+            : '${found.number} in-scanned, but it is not on the list for delivery here.',
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      showFailure(
+        context,
+        e.kind == ApiErrorKind.notFound ? ApiException(ApiErrorKind.notFound, 'No shipment found for $awb.') : e,
+      );
+    }
   }
+
+  ShipmentSummary? _find(String awb) => _list
+      .where((x) => matchesScan(trackingNumber: x.trackingNumber, shipmentNumber: x.shipmentNumber, raw: awb))
+      .firstOrNull;
+
+  static bool _inScannable(String status) => status == 'DISPATCHED';
+
+  /// Still at the sending branch: it must be dispatched before anyone can receive it.
+  static const _notDispatched = {'BOOKED', 'READY_FOR_MANIFEST', 'MANIFEST_CREATED'};
 
   Future<void> _pickPartner() async {
     final u = await showModalBottomSheet<StaffUser>(
@@ -325,7 +385,7 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
                         'Scan or type shipment no. to add',
                         onScan: () async {
                           final v = await ScannerPage.scan(context);
-                          if (v != null && mounted) _addByAwb(v);
+                          if (v != null && mounted) await _addByAwb(v);
                         },
                       ),
                     ),

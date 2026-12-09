@@ -337,6 +337,81 @@ void main() {
     expect(find.text('Not at this branch'), findsOneWidget);
   });
 
+  group('new DRS: scanning a parcel not in-scanned yet', () {
+    Future<List<RequestOptions>> pumpScan(WidgetTester tester, String status, {bool inScanOk = true}) async {
+      final calls = <RequestOptions>[];
+      var received = false;
+      Map<String, dynamic> row(String st) => {
+        'id': 's9',
+        'shipmentNumber': 'B9',
+        'trackingNumber': 'AWB9',
+        'status': st,
+        'receiverName': 'Neha',
+      };
+      final container = await pumpSignedInApp(tester, permissions: _perms, (r) async {
+        calls.add(r);
+        return switch (r.path) {
+          '/api/v1/shipments' => (
+            status: 200,
+            body: ok({
+              'content': [if (received) row('IN_SCAN')],
+            }),
+          ),
+          '/api/v1/shipments/track/AWB9' => (status: 200, body: ok(row(status))),
+          '/api/v1/shipment-movement/in-scan' => () {
+            received = inScanOk;
+            return (
+              status: 200,
+              body: ok({
+                'successCount': inScanOk ? 1 : 0,
+                'failureCount': inScanOk ? 0 : 1,
+                'results': [
+                  {'reference': 'AWB9', 'success': inScanOk, if (!inScanOk) 'message': 'Delivery branch is Nashik'},
+                ],
+              }),
+            );
+          }(),
+          '/api/v1/master/payment-modes' => (status: 200, body: _paymentModes),
+          _ => (status: 200, body: ok(null)),
+        };
+      });
+      unawaited(container.read(routerProvider).push('/drs/new'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Scan or type shipment no. to add'), 'AWB9');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      return calls;
+    }
+
+    List<RequestOptions> inScans(List<RequestOptions> calls) => [
+      for (final c in calls)
+        if (c.path == '/api/v1/shipment-movement/in-scan') c,
+    ];
+
+    testWidgets('dispatched to this branch: in-scanned, then added', (tester) async {
+      final calls = await pumpScan(tester, 'DISPATCHED');
+      final body = inScans(calls).single.data as Map<String, dynamic>;
+      expect(body['receivingBranchId'], 'branch-1');
+      expect(body['trackingNumbers'], ['AWB9']);
+      expect(body['missingTrackingNumbers'], isEmpty);
+      expect(find.text('B9 in-scanned and added.'), findsOneWidget);
+      expect(find.text('Generate DRS (1)'), findsOneWidget);
+    });
+
+    testWidgets('the server refuses the in-scan: its reason is shown, nothing added', (tester) async {
+      final calls = await pumpScan(tester, 'DISPATCHED', inScanOk: false);
+      expect(inScans(calls), hasLength(1));
+      expect(find.textContaining('Delivery branch is Nashik'), findsOneWidget);
+      expect(find.text('Generate DRS (1)'), findsNothing);
+    });
+
+    testWidgets('not dispatched by the sending branch: no in-scan, says why', (tester) async {
+      final calls = await pumpScan(tester, 'MANIFEST_CREATED');
+      expect(inScans(calls), isEmpty);
+      expect(find.textContaining('not dispatched yet'), findsOneWidget);
+    });
+  });
+
   testWidgets('run view: next parcel, finished ones and COD amount from the server rows', (tester) async {
     final container = await pumpSignedInApp(tester, permissions: _perms, (r) async {
       return switch (r.path) {
