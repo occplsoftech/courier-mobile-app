@@ -89,6 +89,7 @@ lib/
   core/        config, network (Dio client, auth refresh, API envelope, errors), theme, shared widgets, scan codes
   features/
     auth/          sign in, session restore and refresh, permissions
+    attendance/    In, Out, own month, today's staff
     dashboard/     branch counts and quick actions
     booking/       four-step booking
     shipments/     bookings list, shipment detail, timeline

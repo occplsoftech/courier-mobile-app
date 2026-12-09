@@ -154,6 +154,17 @@ Future<PodPlace?> _phoneAddress(PodFix fix) async {
   );
 }
 
+/// The phone's own address lookup, one line; null when it fails or takes too long. Overridable in tests.
+final phoneAddressProvider = Provider<Future<String?> Function(PodFix)>(
+  (ref) => (fix) async {
+    try {
+      return (await _phoneAddress(fix).timeout(podLookupLimit))?.address;
+    } catch (_) {
+      return null;
+    }
+  },
+);
+
 /// Map tiles from OpenStreetMap, the same map as the web's live tracking. Keeps the last few, as several photos are
 /// usually taken at one place.
 class _MapTiles {

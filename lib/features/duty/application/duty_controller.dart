@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/network/api_exception.dart';
 import '../../auth/application/auth_controller.dart';
 import '../data/duty_location.dart';
+import '../data/duty_place.dart';
 import '../data/duty_repository.dart';
 import '../data/location_queue.dart';
 
@@ -95,6 +97,12 @@ const dutyFlushEvery = Duration(seconds: 60);
 /// standing still is not shown as last-seen after 5 min and a server auto-close is noticed.
 const dutyHeartbeatAfter = Duration(minutes: 4);
 
+/// Start duty waits no longer than this for the place; it goes without one otherwise.
+const dutyPlaceLimit = Duration(seconds: 8);
+
+/// A fix older than this is not where duty ended.
+const dutyEndFixMaxAge = Duration(minutes: 10);
+
 /// Next heartbeat try after a fresh fix could not be had.
 const dutyHeartbeatRetry = Duration(seconds: 60);
 
@@ -114,11 +122,16 @@ class DutyController extends Notifier<DutyState> {
   Future<void>? _flushing;
   Future<bool>? _ending;
   bool _pendingEnd = false;
+
+  /// Which session the pending end closes, when and where. Null for one kept by an older app version.
+  DutyMark? _endMark;
   String? _userId;
 
   DutyRepository get _repo => ref.read(dutyRepositoryProvider);
 
   String get _pendingEndKey => 'duty.pendingEnd.$_userId';
+
+  String get _endMarkKey => 'duty.pendingEndMark.$_userId';
 
   @override
   DutyState build() {
@@ -127,6 +140,7 @@ class DutyController extends Notifier<DutyState> {
     // Per-user state starts fresh on every build (sign-out / sign-in as someone else).
     _queue = null;
     _pendingEnd = false;
+    _endMark = null;
     // Each build owns its own listener (the notifier may be reused across rebuilds).
     final lifecycle = _userId == null ? null : AppLifecycleListener(onResume: _onResume);
     ref.onDispose(() {
@@ -209,7 +223,9 @@ class DutyController extends Notifier<DutyState> {
         );
       }
       if (!ref.mounted) return;
-      final duty = await _repo.start();
+      final place = await ref.read(dutyPlaceProvider)().timeout(dutyPlaceLimit, onTimeout: () => const DutyMark());
+      if (!ref.mounted) return;
+      final duty = await _repo.start(place.toBody(ref.read(dutyClockProvider)()));
       if (!ref.mounted) return;
       await _beginTracking(duty);
     } on ApiException catch (e) {
@@ -223,9 +239,16 @@ class DutyController extends Notifier<DutyState> {
   /// on the server. Returns false when the server could not be told: the phone
   /// is off duty anyway and the end is retried on resume, app start or Start duty.
   Future<bool> end() async {
-    if (state is! OnDuty) return !_pendingEnd;
+    final s = state;
+    if (s is! OnDuty) return !_pendingEnd;
     _stopTracking();
-    await _setPendingEnd(true);
+    final now = ref.read(dutyClockProvider)();
+    final fix = s.lastFix;
+    final here = fix != null && now.difference(fix.at) <= dutyEndFixMaxAge ? fix : null;
+    await _setPendingEnd(
+      true,
+      DutyMark(sessionId: s.duty.id, at: now, lat: here?.lat, lng: here?.lng, accuracyM: here?.accuracyM),
+    );
     if (!ref.mounted) return false;
     state = const OffDuty(pendingEnd: true);
     final ok = await _completePendingEnd();
@@ -255,20 +278,14 @@ class DutyController extends Notifier<DutyState> {
     if (!ref.mounted) return false;
     if (!_pendingEnd) return true; // the server answered NOT_ON_DUTY: already ended
     try {
-      await _repo.end();
+      await _repo.end(_endMark?.toBody(ref.read(dutyClockProvider)()));
     } on ApiException catch (e) {
-      // Offline, timeout, 5xx, 401/408/429: try again later. Any other 4xx (409 NOT_ON_DUTY:
-      // already closed, e.g. auto-closed) will never succeed, so it must not lock the user out.
-      if (_retryable(e)) return false;
+      // A final refusal (409 NOT_ON_DUTY: already closed) must not lock the user out.
+      if (DutyRepository.retryable(e)) return false;
     }
     await _queue?.clear();
     await _setPendingEnd(false);
     return true;
-  }
-
-  static bool _retryable(ApiException e) {
-    final s = e.statusCode;
-    return s == null || s == 401 || s == 408 || s == 429 || s < 400 || s >= 500;
   }
 
   /// Sends queued points in batches of [dutyBatchSize]. A failed send keeps
@@ -288,8 +305,9 @@ class DutyController extends Notifier<DutyState> {
           // The session was closed (End, auto-close, another device): stop at once.
           _stopTracking();
           await queue.clear();
-          await _setPendingEnd(false);
-          if (ref.mounted) state = const OffDuty();
+          // A waiting end still goes out: a session the server closed for want of one takes its real time.
+          if (_endMark == null) await _setPendingEnd(false);
+          if (ref.mounted) state = OffDuty(pendingEnd: _pendingEnd);
           return;
         }
         if (e.statusCode == 400) {
@@ -317,12 +335,26 @@ class DutyController extends Notifier<DutyState> {
       // No device storage: the queue still works from memory.
     }
     _pendingEnd = _prefs?.getBool(_pendingEndKey) ?? _pendingEnd;
+    if (_pendingEnd) _endMark ??= _readEndMark();
     return _queue ??= await LocationQueue.open(_prefs, _userId!);
   }
 
-  Future<void> _setPendingEnd(bool value) async {
-    _pendingEnd = value;
+  DutyMark? _readEndMark() {
     try {
+      final kept = _prefs?.getString(_endMarkKey);
+      return kept == null ? null : DutyMark.fromJson(jsonDecode(kept) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _setPendingEnd(bool value, [DutyMark? mark]) async {
+    _pendingEnd = value;
+    _endMark = mark;
+    try {
+      mark != null
+          ? await _prefs?.setString(_endMarkKey, jsonEncode(mark.toJson()))
+          : await _prefs?.remove(_endMarkKey);
       value ? await _prefs?.setBool(_pendingEndKey, true) : await _prefs?.remove(_pendingEndKey);
     } catch (_) {
       // Kept in memory for this run.
