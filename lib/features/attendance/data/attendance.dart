@@ -68,6 +68,8 @@ class AttendanceDay {
       outAt = jTime(j['out']),
       workedMinutes = jInt(j['workedMinutes']),
       lateMinutes = jInt(j['lateMinutes']) ?? 0,
+      earlyMinutes = jInt(j['earlyMinutes']) ?? 0,
+      overtimeMinutes = jInt(j['overtimeMinutes']) ?? 0,
       marks = jList(j['marks']).map(AttendanceMark.fromJson).toList();
 
   final String date;
@@ -80,6 +82,12 @@ class AttendanceDay {
   /// Finished sessions only.
   final int? workedMinutes;
   final int lateMinutes;
+
+  /// The last Out was this long before the shift end.
+  final int earlyMinutes;
+
+  /// The last Out was this long after the shift end; on a weekly off every hour worked.
+  final int overtimeMinutes;
   final List<AttendanceMark> marks;
 }
 
@@ -97,6 +105,7 @@ class MyAttendance {
   MyAttendance._(this.json)
     : month = jStr(json['month'])!,
       shiftStart = jStr(json['shiftStart']) ?? '09:00',
+      shiftEnd = jStr(json['shiftEnd']),
       viaDuty = json['viaDuty'] == true,
       canSeeStaff = json['canSeeStaff'] == true,
       open = _open(jMap(json['open'])),
@@ -104,6 +113,8 @@ class MyAttendance {
       absent = jInt(jMap(json['totals'])['absent']) ?? 0,
       late = jInt(jMap(json['totals'])['late']) ?? 0,
       workedMinutes = jInt(jMap(json['totals'])['workedMinutes']) ?? 0,
+      early = jInt(jMap(json['totals'])['early']) ?? 0,
+      overtimeMinutes = jInt(jMap(json['totals'])['overtimeMinutes']) ?? 0,
       days = [
         for (final d in jList(json['days']))
           if (DateTime.tryParse(jStr(d['date']) ?? '') != null) AttendanceDay.fromJson(d),
@@ -126,6 +137,9 @@ class MyAttendance {
   final String month;
   final String shiftStart;
 
+  /// Null from a server without shift ends.
+  final String? shiftEnd;
+
   /// A delivery person: Start and End duty are their In and Out.
   final bool viaDuty;
   final bool canSeeStaff;
@@ -134,6 +148,10 @@ class MyAttendance {
   final int absent;
   final int late;
   final int workedMinutes;
+
+  /// Days left before the shift end.
+  final int early;
+  final int overtimeMinutes;
   final List<AttendanceDay> days;
 
   AttendanceDay? day(String date) => days.where((d) => d.date == date).firstOrNull;

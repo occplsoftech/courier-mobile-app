@@ -28,10 +28,11 @@ Map<String, dynamic> _month({
   'month': '2026-12',
   'today': '2026-12-08',
   'shiftStart': '09:00',
+  'shiftEnd': '17:15',
   'viaDuty': viaDuty,
   'canSeeStaff': canSeeStaff,
   'open': ?open,
-  'totals': {'present': 5, 'absent': 1, 'late': 1, 'workedMinutes': 2400},
+  'totals': {'present': 5, 'absent': 1, 'late': 1, 'workedMinutes': 2400, 'early': 1, 'overtimeMinutes': 45},
   'days': [
     for (var d = 1; d <= 31; d++)
       if (d == 8 && today != null)
@@ -46,8 +47,10 @@ Map<String, dynamic> _month({
               : d < 8
               ? 'PRESENT'
               : 'NONE',
+          if (d == 2) 'earlyMinutes': 20,
           if (d == 4) ...{
             'lateMinutes': 80,
+            'overtimeMinutes': 45,
             'in': '2026-12-04T04:50:00Z',
             'out': '2026-12-04T12:30:00Z',
             'workedMinutes': 460,
@@ -238,7 +241,7 @@ void main() {
       await pump(t);
       await open(t);
       expect(find.text('8:58 AM'), findsOneWidget);
-      expect(find.textContaining('Shift starts 9:00 AM'), findsOneWidget);
+      expect(find.textContaining('Shift 9:00 AM to 5:15 PM'), findsOneWidget);
       await t.tap(find.text('Mark In'));
       now = DateTime.utc(2026, 12, 8, 3, 35);
       await t.pumpAndSettle();
@@ -391,6 +394,17 @@ void main() {
       expect(find.textContaining('1 h 20 m late'), findsOneWidget);
       expect(find.textContaining('10:20 AM – 6:00 PM'), findsOneWidget);
       expect(find.text('5 Present'), findsOneWidget);
+      expect(find.text('45 m overtime'), findsWidgets);
+      expect(find.text('1 Left early'), findsOneWidget);
+    });
+
+    testWidgets('a day left early says how early', (t) async {
+      await pump(t);
+      await open(t);
+      await t.ensureVisible(find.byKey(const ValueKey('day-2')));
+      await t.tap(find.byKey(const ValueKey('day-2')));
+      await t.pumpAndSettle();
+      expect(find.text('Left 20 m early'), findsOneWidget);
     });
 
     testWidgets('earlier months are asked for; there is none after this one', (t) async {
