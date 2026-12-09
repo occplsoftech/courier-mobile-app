@@ -184,7 +184,10 @@ No PDF endpoint for label, loading sheet, THC or DRS. See `API_GAPS.md`.
 | POST | `/me/duty/start` | optional `{latitude, longitude, accuracyM, address, source: APP}` | the open session (In; Start duty for a delivery person) |
 | POST | `/me/duty/end` | the same, plus `sessionId` and `at` | the closed session, or no data when none was open |
 | GET | `/attendance` | `from`, `to`, `page`, `size` | staff totals and rows; needs `ATTENDANCE_READ` |
+| POST | `/me/locations` | `{points: [...]}`, 1 to 100 | `{accepted, dropped}`; any company staff member who is In (2026-12-09), 409 NOT_ON_DUTY when not |
 
 - Out works without internet: it is kept per user and sent later with its session and the time it was pressed. `at` is
   left out when it goes at once, so the server's clock counts.
 - A missing location never blocks In or Out.
+- Staff who are not delivery people share their position from In to Out once they accepted the notice on this phone
+  (`duty.notice.<userId>`); the app resumes it when reopened while In, also after an In on the website.

@@ -209,8 +209,8 @@ void main() {
     final s = dutyLocationSettings;
     expect(s.intervalDuration, const Duration(seconds: 60));
     expect(s.distanceFilter, 25);
-    expect(s.foregroundNotificationConfig?.notificationTitle, 'On duty');
-    expect(s.foregroundNotificationConfig?.notificationText, 'Sharing your location with your branch');
+    expect(s.foregroundNotificationConfig?.notificationTitle, 'Sharing your location');
+    expect(s.foregroundNotificationConfig?.notificationText, 'With your branch, until you end duty or mark Out');
     expect(s.foregroundNotificationConfig?.enableWakeLock, isTrue);
   });
 
@@ -784,7 +784,7 @@ void main() {
     await pump(t, roles: const ['BRANCH_MANAGER']);
     expect(find.text('Start duty'), findsNothing);
     expect(find.textContaining('On duty'), findsNothing);
-    expect(server.paths, isNot(contains('GET /api/v1/me/duty')));
+    // Not In: asked once at start, nothing tracked. (Staff who are In share location; see attendance_test.)
     expect(gps.streamsOpened, 0);
   });
 }

@@ -6,6 +6,7 @@ import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/ui.dart';
 import '../../duty/application/duty_controller.dart';
 import '../../duty/presentation/duty_card.dart';
+import '../../duty/presentation/duty_disclosure_page.dart';
 import '../application/attendance_controller.dart';
 import '../data/attendance.dart';
 import 'staff_today.dart';
@@ -151,6 +152,10 @@ class _Today extends ConsumerWidget {
       ..showSnackBar(SnackBar(content: Text(text)));
 
     Future<void> markIn() async {
+      final duty = ref.read(dutyControllerProvider.notifier);
+      if (!await duty.noticeAccepted() && context.mounted) {
+        if (await DutyDisclosurePage.show(context, staff: true)) await duty.acceptNotice();
+      }
       final problem = await attendance.markIn();
       if (context.mounted) say(problem ?? 'You are In.');
     }

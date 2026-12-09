@@ -4,6 +4,7 @@ import 'package:branch_ops/core/theme/app_theme.dart';
 import 'package:branch_ops/features/attendance/application/attendance_controller.dart';
 import 'package:branch_ops/features/attendance/presentation/attendance_button.dart';
 import 'package:branch_ops/features/attendance/presentation/attendance_page.dart';
+import 'package:branch_ops/features/duty/application/duty_controller.dart';
 import 'package:branch_ops/features/duty/data/duty_location.dart';
 import 'package:branch_ops/features/pod/data/pod_capture.dart';
 import 'package:branch_ops/features/pod/data/pod_stamp.dart';
@@ -11,12 +12,14 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fakes.dart';
 
 const _meKey = 'attendance.me.user-1';
 const _outKey = 'attendance.out.user-1';
+const _noticeKey = 'duty.notice.user-1';
 
 /// December 2026 as courier-service answers it on the 8th: the 4th late, the 5th absent, Sundays off.
 Map<String, dynamic> _month({
@@ -115,6 +118,7 @@ class _Server {
           ),
         );
       case '/api/v1/me/duty':
+        if (meStatus != 200) return (status: meStatus, body: errorBody('Attendance is for company staff.'));
         return (status: 200, body: ok(openId == null ? null : dutyJson(id: openId!, startedAt: openIn)));
       case '/api/v1/me/duty/start':
         openId = 'session-1';
@@ -158,10 +162,12 @@ class _Server {
 void main() {
   late _Server server;
   late DateTime now;
+  late FakeDutyLocation gps;
   PodFix? fix;
 
   setUp(() {
     server = _Server();
+    gps = FakeDutyLocation();
     now = DateTime.utc(2026, 12, 8, 3, 28); // 8:58 AM in India
     fix = const PodFix(lat: 18.519, lng: 73.855, accuracyM: 12);
   });
@@ -170,15 +176,16 @@ void main() {
     WidgetTester t, {
     List<String> roles = const ['BOOKING_OPERATOR'],
     Map<String, Object> prefs = const {},
+    bool noticeSeen = true,
   }) => pumpSignedInApp(
     t,
     server.handle,
     roles: roles,
-    prefs: prefs,
+    prefs: {if (noticeSeen) _noticeKey: true, ...prefs},
     overrides: [
       attendanceClockProvider.overrideWithValue(() => now),
       dutyClockProvider.overrideWithValue(() => now),
-      dutyLocationSourceProvider.overrideWithValue(FakeDutyLocation()),
+      dutyLocationSourceProvider.overrideWithValue(gps),
       podLocationProvider.overrideWithValue(() async => fix),
       phoneAddressProvider.overrideWithValue((_) async => 'Shaniwar Peth, Pune'),
     ],
@@ -360,6 +367,85 @@ void main() {
       ];
       expect(order, ['end', 'end', 'start']);
       expect(find.text('You are In'), findsOneWidget);
+    });
+  });
+
+  group('location while In', () {
+    testWidgets('the notice comes before the first In, then sharing runs until Out', (t) async {
+      await pump(t, noticeSeen: false);
+      await open(t);
+      await t.tap(find.text('Mark In'));
+      await t.pumpAndSettle();
+      expect(find.text('Location sharing while In'), findsOneWidget);
+      expect(server.sent('/api/v1/me/duty/start'), isEmpty);
+      await t.tap(find.text('Continue'));
+      await t.pumpAndSettle();
+      expect(server.sent('/api/v1/me/duty/start'), hasLength(1));
+      expect(find.text('You are In.'), findsOneWidget);
+      expect(gps.tracking, isTrue);
+      expect((await SharedPreferences.getInstance()).getBool(_noticeKey), isTrue);
+
+      gps.emit(18.52, 73.86);
+      await t.pump();
+      now = DateTime.utc(2026, 12, 8, 8);
+      await t.tap(find.text('Mark Out'));
+      await t.pumpAndSettle();
+      expect(gps.tracking, isFalse);
+      final order = [
+        for (final r in server.requests)
+          if (r.path == '/api/v1/me/locations' || r.path == '/api/v1/me/duty/end') r.path.split('/').last,
+      ];
+      expect(order, ['locations', 'end']);
+
+      await t.tap(find.text('Mark In again'));
+      await t.pumpAndSettle();
+      expect(find.text('Location sharing while In'), findsNothing);
+      expect(gps.tracking, isTrue);
+    });
+
+    testWidgets('Not now on the notice still marks In, without sharing', (t) async {
+      await pump(t, noticeSeen: false);
+      await open(t);
+      await t.tap(find.text('Mark In'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Not now'));
+      await t.pumpAndSettle();
+      expect(server.sent('/api/v1/me/duty/start'), hasLength(1));
+      expect(find.text(notSharingMessage), findsOneWidget);
+      expect(gps.tracking, isFalse);
+    });
+
+    testWidgets('location refused still marks In, and says the manager cannot see you', (t) async {
+      gps.permission = LocationPermission.denied;
+      gps.onRequest = LocationPermission.denied;
+      await pump(t);
+      await open(t);
+      await t.tap(find.text('Mark In'));
+      await t.pumpAndSettle();
+      expect(server.sent('/api/v1/me/duty/start'), hasLength(1));
+      expect(find.text(notSharingMessage), findsOneWidget);
+      expect(find.text('Mark Out'), findsOneWidget);
+      expect(gps.tracking, isFalse);
+    });
+
+    testWidgets('an app opened while In (also In on the website) resumes sharing', (t) async {
+      server.openId = 'session-1';
+      await pump(t);
+      expect(gps.tracking, isTrue);
+      expect(server.sent('/api/v1/me/duty/start'), isEmpty);
+    });
+
+    testWidgets('no sharing at app start without the notice', (t) async {
+      server.openId = 'session-1';
+      await pump(t, noticeSeen: false);
+      expect(gps.tracking, isFalse);
+    });
+
+    testWidgets('a vendor login is never tracked', (t) async {
+      server.meStatus = 403;
+      server.openId = 'session-1';
+      await pump(t);
+      expect(gps.tracking, isFalse);
     });
   });
 

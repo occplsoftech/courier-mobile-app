@@ -70,6 +70,9 @@ class DutyError extends DutyState {
   final String message;
 }
 
+/// Said after an In by someone other than a delivery person whose location is not shared.
+const notSharingMessage = 'In marked. Location is off, so your manager cannot see you on the map.';
+
 /// Shown when a delivery person opens a run or POD while off duty.
 const dutyRequiredMessage = 'Start duty to open your runs.';
 
@@ -110,9 +113,11 @@ final dutyControllerProvider = NotifierProvider<DutyController, DutyState>(DutyC
 
 bool _granted(LocationPermission p) => p == LocationPermission.whileInUse || p == LocationPermission.always;
 
-/// Duty for the signed-in delivery person: the session, the location stream
+/// Location sharing for the signed-in user: the session, the location stream
 /// (Android foreground service) and the offline queue. Location is collected
-/// and sent only while [OnDuty]; other roles stay [OffDuty] and nothing runs.
+/// and sent only while [OnDuty]. A delivery person starts and ends it here
+/// (Start/End duty); anyone else follows their attendance In and Out
+/// ([follow], [unfollow]), and only once they have accepted the notice.
 class DutyController extends Notifier<DutyState> {
   StreamSubscription<Position>? _positions;
   Timer? _timer;
@@ -126,6 +131,7 @@ class DutyController extends Notifier<DutyState> {
   /// Which session the pending end closes, when and where. Null for one kept by an older app version.
   DutyMark? _endMark;
   String? _userId;
+  bool _delivery = false;
 
   DutyRepository get _repo => ref.read(dutyRepositoryProvider);
 
@@ -133,10 +139,14 @@ class DutyController extends Notifier<DutyState> {
 
   String get _endMarkKey => 'duty.pendingEndMark.$_userId';
 
+  String get _noticeKey => 'duty.notice.$_userId';
+
   @override
   DutyState build() {
     // Only the user matters: a token refresh must not restart tracking.
-    _userId = ref.watch(sessionProvider.select((s) => s != null && s.isDeliveryPerson ? s.userId : null));
+    final who = ref.watch(sessionProvider.select((s) => s == null ? null : (s.userId, s.isDeliveryPerson)));
+    _userId = who?.$1;
+    _delivery = who?.$2 ?? false;
     // Per-user state starts fresh on every build (sign-out / sign-in as someone else).
     _queue = null;
     _pendingEnd = false;
@@ -165,6 +175,10 @@ class DutyController extends Notifier<DutyState> {
       }
       final duty = await _repo.current();
       if (!ref.mounted) return;
+      if (!_delivery && duty != null && !await noticeAccepted()) {
+        if (ref.mounted) state = const OffDuty();
+        return;
+      }
       if (duty == null) {
         // Points from a session that has ended would only be refused.
         await _queue!.clear();
@@ -173,10 +187,64 @@ class DutyController extends Notifier<DutyState> {
       }
       await _beginTracking(duty);
     } on ApiException catch (e) {
-      if (ref.mounted) state = DutyError('Could not check your duty status. ${e.message}');
+      // Not staff (vendor, customer), or no answer: someone without duty has nothing to show.
+      if (ref.mounted) {
+        state = _delivery ? DutyError('Could not check your duty status. ${e.message}') : const OffDuty();
+      }
     } catch (_) {
-      if (ref.mounted) state = const DutyError('Could not check your duty status. Please try again.');
+      if (ref.mounted) {
+        state = _delivery ? const DutyError('Could not check your duty status. Please try again.') : const OffDuty();
+      }
     }
+  }
+
+  /// Whether this user has accepted the location notice on this phone (not asked of delivery people, who see it at every Start duty).
+  Future<bool> noticeAccepted() async {
+    try {
+      _prefs ??= await ref.read(sharedPreferencesProvider.future);
+      return _prefs?.getBool(_noticeKey) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> acceptNotice() async {
+    try {
+      _prefs ??= await ref.read(sharedPreferencesProvider.future);
+      await _prefs?.setBool(_noticeKey, true);
+    } catch (_) {
+      // Asked again next time.
+    }
+  }
+
+  /// After an In by anyone but a delivery person: shares location for [duty] when the notice
+  /// was accepted and location, its permission (asked once here) and notifications allow it.
+  /// False when nothing is shared; the In stands either way.
+  Future<bool> follow(Duty duty) async {
+    if (_userId == null || _delivery || state is OnDuty) return state is OnDuty;
+    try {
+      if (!await noticeAccepted()) return false;
+      final gps = ref.read(dutyLocationSourceProvider);
+      if (!await gps.serviceEnabled()) return false;
+      var permission = await gps.checkPermission();
+      if (permission == LocationPermission.denied) permission = await gps.requestPermission();
+      if (!_granted(permission)) return false;
+      // The notification is what the notice promises: no sharing without it.
+      if (!await gps.requestNotificationPermission()) return false;
+      if (!ref.mounted) return false;
+      await _beginTracking(duty);
+      return ref.mounted && state is OnDuty;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Before an Out by anyone but a delivery person: stops sharing at once. What is queued stays
+  /// for [flush], which the Out sends first.
+  void unfollow() {
+    if (_delivery) return;
+    _stopTracking();
+    if (ref.mounted && state is! OffDuty) state = const OffDuty();
   }
 
   void _onResume() {

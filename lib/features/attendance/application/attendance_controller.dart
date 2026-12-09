@@ -194,12 +194,14 @@ class AttendanceController extends Notifier<AttendanceState> {
       if (!_is(user)) return null;
       final duty = await ref.read(dutyRepositoryProvider).start(place.toBody(_now));
       if (!_is(user)) return null;
+      final sharing = await ref.read(dutyControllerProvider.notifier).follow(duty);
+      if (!_is(user)) return null;
       _asked++;
       final open = OpenIn(id: duty.id, at: duty.startedAt, place: place.address);
       state = state.copyWith(now: _now, me: state.me?.withOpen(open), out: null, outSent: false);
       await _write(_meKey(user), state.me?.json);
       if (_is(user)) await load();
-      return null;
+      return sharing ? null : notSharingMessage;
     } on ApiException catch (e) {
       // It may have arrived although no answer came back.
       if (_is(user) && e.outcomeUnknown) unawaited(load());
@@ -217,6 +219,7 @@ class AttendanceController extends Notifier<AttendanceState> {
     final open = state.open;
     if (user == null || open == null || state.marking) return true;
     final pressed = DutyMark(sessionId: open.id, at: _now);
+    ref.read(dutyControllerProvider.notifier).unfollow();
     state = state.copyWith(marking: true);
     try {
       // Kept before the place is looked for: the app may be closed meanwhile.
@@ -246,6 +249,8 @@ class AttendanceController extends Notifier<AttendanceState> {
     final out = state.out;
     if (out == null) return true;
     try {
+      // Points shared while In go first: the server takes none once the session is closed.
+      await ref.read(dutyControllerProvider.notifier).flush();
       await ref.read(dutyRepositoryProvider).end(out.toBody(_now));
     } on ApiException catch (e) {
       if (DutyRepository.retryable(e)) return false;

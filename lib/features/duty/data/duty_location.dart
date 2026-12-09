@@ -10,8 +10,8 @@ final dutyLocationSettings = AndroidSettings(
   intervalDuration: const Duration(seconds: 60),
   distanceFilter: 25,
   foregroundNotificationConfig: const ForegroundNotificationConfig(
-    notificationTitle: 'On duty',
-    notificationText: 'Sharing your location with your branch',
+    notificationTitle: 'Sharing your location',
+    notificationText: 'With your branch, until you end duty or mark Out',
     enableWakeLock: true,
     setOngoing: true,
   ),
