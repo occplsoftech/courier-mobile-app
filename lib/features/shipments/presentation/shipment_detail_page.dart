@@ -112,6 +112,8 @@ class ShipmentViewBody extends ConsumerWidget {
     // A delivery person cannot open manifest sheets (the route redirects home).
     final canSheets = (session?.can(Permissions.manifestRead) ?? false) && !(session?.isDeliveryPerson ?? false);
     String? option(List<Option> list, String? id) => list.where((o) => o.id == id).firstOrNull?.label;
+    // Credit (TBB) customers are billed later: no amount on screen.
+    final credit = isCreditMode(paymentModes.where((o) => o.id == s.paymentModeId).firstOrNull);
 
     final timeline = _timeline(view, branch);
 
@@ -183,15 +185,17 @@ class ShipmentViewBody extends ConsumerWidget {
                   color: AppColors.teal,
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: MetricTile(
-                  icon: Icons.currency_rupee,
-                  value: Fmt.money(view.charges?.netAmount ?? s.n('netAmount')),
-                  label: 'Net amount',
-                  color: AppColors.orange,
+              if (!credit) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: MetricTile(
+                    icon: Icons.currency_rupee,
+                    value: Fmt.money(view.charges?.netAmount ?? s.n('netAmount')),
+                    label: 'Net amount',
+                    color: AppColors.orange,
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
         ),
@@ -248,7 +252,7 @@ class ShipmentViewBody extends ConsumerWidget {
               ),
           ],
         ),
-        if (view.charges case final c?)
+        if (view.charges case final c? when !credit)
           SectionCard(
             title: 'Charges',
             icon: Icons.receipt_long_outlined,

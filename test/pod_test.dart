@@ -70,7 +70,11 @@ class _Server {
     this.installation,
     this.payment = const {},
     this.netAmount,
+    this.permissions = const [],
   });
+
+  /// Granted on top of the POD permissions, e.g. SHIPMENT_CREATE to read charges.
+  final List<String> permissions;
 
   /// `paymentModeId` and `codAmount` of the shipment. Its reply has no net amount: that is in `/charges`.
   final Map<String, dynamic> payment;
@@ -125,7 +129,12 @@ class _Server {
       case '/api/v1/auth/refresh':
         return (
           status: 200,
-          body: ok(loginJson(permissions: ['SHIPMENT_READ', 'DELIVERY_UPLOAD', 'DELIVERY_DELIVER'], roles: roles)),
+          body: ok(
+            loginJson(
+              permissions: ['SHIPMENT_READ', 'DELIVERY_UPLOAD', 'DELIVERY_DELIVER', ...permissions],
+              roles: roles,
+            ),
+          ),
         );
       case '/api/v1/shipments/s1':
         return (
@@ -143,6 +152,7 @@ class _Server {
             'content': [
               {'id': 'cod', 'code': 'COD', 'name': 'COD', 'cashOnDelivery': true, 'collectAtDelivery': true},
               {'id': 'topay', 'code': 'TOPAY', 'name': 'To pay', 'collectAtDelivery': true},
+              {'id': 'tbb', 'code': 'TBB', 'name': 'Credit'},
             ],
           }),
         );
@@ -804,6 +814,25 @@ void main() {
     expect(find.textContaining('Shop closed'), findsOneWidget);
     expect(find.textContaining('Due for return'), findsOneWidget);
   });
+
+  for (final (mode, shown) in [('tbb', false), ('topay', true)]) {
+    testWidgets('shipment detail ${shown ? 'shows' : 'hides'} amounts for payment mode $mode', (tester) async {
+      await _open(
+        tester,
+        _Server(payment: {'paymentModeId': mode, 'netAmount': 250}, netAmount: 250, permissions: ['SHIPMENT_CREATE']),
+        route: '/shipments/s1',
+      );
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(find.text('Net amount'), shown ? findsWidgets : findsNothing);
+      expect(find.text('₹250.00'), shown ? findsWidgets : findsNothing);
+      await tester.scrollUntilVisible(find.text('Package'), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.text('Charges'), shown ? findsOneWidget : findsNothing);
+      if (!shown) expect(find.text('Credit (TBB)'), findsOneWidget, reason: 'the mode itself still shows');
+    });
+  }
 
   for (final (name, payment, net, text) in [
     ('COD shows the goods amount', {'paymentModeId': 'cod', 'codAmount': 4999}, 250, 'Collect ₹4,999.00 (COD)'),
