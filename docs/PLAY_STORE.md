@@ -77,7 +77,8 @@ No, the app has no ads.
 - Category: "All other app types" (utility / productivity / business).
 - Violence, sexual content, language, controlled substances, gambling: No.
 - User-generated content shared with other users: No (data is visible only to staff of the same company).
-- Shares the user's location: No.
+- Shares the user's location: Yes. Staff who are In (delivery people on duty) are seen on a map by their
+  managers in the same company.
 - Digital purchases: No.
 
 Expected rating: Everyone / 3+.
@@ -111,8 +112,10 @@ for us (hosting, file storage) are not "sharing" either.
 | Device or other IDs | Yes | No | Required | App functionality, Fraud prevention, security and compliance (installation ID for the signed-in device list; device details the Razorpay SDK uses for payment fraud checks) |
 | Financial info: User payment info | Yes | No | Optional | App functionality (wallet recharge), Fraud prevention, security and compliance |
 | Financial info: Purchase history | Yes | No | Optional | App functionality (wallet recharges, ledger, receipts) |
+| Location: Precise location | Yes | No | Optional | App functionality (attendance place at In and Out; live position on the staff map between In and Out, or Start and End duty) |
+| Location: Approximate location | Yes | No | Optional | App functionality (as above) |
 
-Not collected: location, credit score, other financial info, health, messages, contacts,
+Not collected: credit score, other financial info, health, messages, contacts,
 calendar, audio, web browsing, app activity, advertising ID.
 
 Collection is not "ephemeral" for any of these: they are stored on the server.
@@ -123,6 +126,10 @@ Notes:
 - Barcode scanning uses Google ML Kit on the device. Camera frames stay on the device, but
   the ML Kit library may send Google device and performance diagnostics, which is why
   Diagnostics is declared.
+- Location is taken only between In and Out (Start and End duty for a delivery person), with a permanent
+  notification, every 60 s or 25 m, and at the moment of In and Out. Never after Out, and never with the app
+  closed: there is no background-location permission. A notice explains it before the first time; In and Out
+  work without location. Points are kept 30 days on the server.
 - There is no analytics, crash reporting or ads SDK in the app.
 - Wallet recharge uses Razorpay Standard Checkout (`razorpay_flutter`). Card, UPI, net banking
   and wallet details are entered in Razorpay's checkout and go to Razorpay, the payment
@@ -141,10 +148,14 @@ From the merged release manifest (`aapt2 dump permissions`):
 | `INTERNET` | Talk to the courier server. |
 | `ACCESS_NETWORK_STATE` | Show the offline banner and avoid sending while offline. |
 | `NFC` | Added by the Razorpay SDK: tap-to-pay cards in checkout. Normal permission, no prompt. |
+| `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` | Place of In and Out; position shared between In and Out. Asked "While using the app" at the first In or Start duty, after the notice. |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION` | Keep sharing the position with the screen off between In and Out, with a permanent notification (Play Console: foreground service type "location", declared with a video of In, the notification and Out). |
+| `POST_NOTIFICATIONS` | Show that notification (Android 13+). |
+| `WAKE_LOCK` | Added by the location plugin for its foreground service. |
 | `READ_BASIC_PHONE_STATE` | Added by the Razorpay SDK (Android 13+): basic device / SIM state for UPI payment flows. Normal permission, no prompt; it cannot read the phone number or call log. |
 
 Gallery picks use the Android photo picker, so there is no storage or media permission.
-No location, contacts, SMS, call log or background permissions.
+No background-location, contacts, SMS or call log permissions.
 
 ## 8. Government apps, financial features, health
 
