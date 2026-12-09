@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'core/auth/permissions.dart';
+import 'features/petty_cash/presentation/approvals_page.dart';
+import 'features/petty_cash/presentation/cash_entry_page.dart';
+import 'features/petty_cash/presentation/my_petty_cash_page.dart';
 import 'features/attendance/presentation/attendance_page.dart';
 import 'features/auth/application/auth_controller.dart';
 import 'features/auth/data/session.dart';
@@ -52,7 +55,7 @@ const _routePermissions = {
 
 /// A delivery person's whole app: Home, attendance, their run, a shipment, and POD capture.
 /// Failed-attempt recording is a sheet on the run page, not a route.
-const _deliveryPersonRoutes = ['/home', '/attendance', '/drs/run', '/pod'];
+const _deliveryPersonRoutes = ['/home', '/attendance', '/drs/run', '/pod', '/petty-cash'];
 
 /// Release 2: a delivery person opens a run or POD only while on duty.
 const _onDutyRoutes = ['/drs/run', '/pod'];
@@ -62,7 +65,9 @@ final rootMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
 bool _allowed(Session session, String location) {
   if (session.isDeliveryPerson) {
-    return _deliveryPersonRoutes.contains(location) || location.startsWith('/shipments/');
+    return _deliveryPersonRoutes.contains(location) ||
+        location.startsWith('/shipments/') ||
+        location.startsWith('/petty-cash/');
   }
   for (final e in _routePermissions.entries) {
     if (location == e.key || location.startsWith('${e.key}/')) return session.can(e.value);
@@ -196,6 +201,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/attendance', builder: (_, _) => const AttendancePage()),
       GoRoute(path: '/vendor/earnings', builder: (_, _) => const VendorEarningsPage()),
       GoRoute(path: '/wallet', builder: (_, _) => const WalletPage()),
+      GoRoute(path: '/petty-cash', builder: (_, _) => const MyPettyCashPage()),
+      GoRoute(path: '/petty-cash/handover', builder: (_, _) => const CashEntryPage(expense: false)),
+      GoRoute(path: '/petty-cash/expense', builder: (_, _) => const CashEntryPage(expense: true)),
+      GoRoute(path: '/petty-cash/approvals', builder: (_, _) => const PettyApprovalsPage()),
       GoRoute(path: '/wallet/recharge', builder: (_, _) => const WalletRechargePage()),
       GoRoute(path: '/wallet/transactions', builder: (_, _) => const WalletTransactionsPage()),
       GoRoute(path: '/wallet/topup/new', builder: (_, _) => const TopupRequestPage()),

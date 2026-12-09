@@ -11,6 +11,7 @@ import '../attendance/application/attendance_controller.dart';
 import '../auth/application/auth_controller.dart';
 import '../duty/application/duty_controller.dart';
 import '../masters/data/masters.dart';
+import '../petty_cash/application/petty_cash_state.dart';
 import 'branch_header.dart';
 import '../wallet/application/wallet_state.dart';
 import '../vendor/data/vendor_repository.dart';
@@ -126,13 +127,17 @@ class AppDrawer extends ConsumerWidget {
       tab ? context.go(route) : context.push(route);
     }
 
+    final petty = ref.watch(pettyCashAccessProvider);
     final finance = [
-      ('Branch Wallet', Icons.account_balance_wallet_outlined, '/wallet', AppColors.green),
-      if (walletAccess.recharge) ('Recharge Wallet', Icons.add_card, '/wallet/recharge', AppColors.orange),
-      ('Wallet Transactions', Icons.receipt_long_outlined, '/wallet/transactions', AppColors.indigo),
-      ('Top-up Requests', Icons.fact_check_outlined, '/wallet/topup-requests', AppColors.purple),
-      if (walletAccess.rechargeReport)
-        ('Recharge Report', Icons.assessment_outlined, '/wallet/recharge-report', AppColors.cyan),
+      if (petty) ('My Petty Cash', Icons.payments_outlined, '/petty-cash', AppColors.purple),
+      if (walletAccess.view) ...[
+        ('Branch Wallet', Icons.account_balance_wallet_outlined, '/wallet', AppColors.green),
+        if (walletAccess.recharge) ('Recharge Wallet', Icons.add_card, '/wallet/recharge', AppColors.orange),
+        ('Wallet Transactions', Icons.receipt_long_outlined, '/wallet/transactions', AppColors.indigo),
+        ('Top-up Requests', Icons.fact_check_outlined, '/wallet/topup-requests', AppColors.purple),
+        if (walletAccess.rechargeReport)
+          ('Recharge Report', Icons.assessment_outlined, '/wallet/recharge-report', AppColors.cyan),
+      ],
     ];
 
     return Drawer(
@@ -218,7 +223,15 @@ class AppDrawer extends ConsumerWidget {
                                         item.title != 'Manifest Receive (In-scan)',
                                     onTap: () => go(item.route, tab: item.tab),
                                   ),
-                                if (walletAccess.view && !deliveryPerson) ...[
+                                if (petty && deliveryPerson)
+                                  _Pill(
+                                    title: 'My Petty Cash',
+                                    icon: Icons.payments_outlined,
+                                    color: AppColors.purple,
+                                    active: location == '/petty-cash',
+                                    onTap: () => go('/petty-cash'),
+                                  ),
+                                if (finance.isNotEmpty && !deliveryPerson) ...[
                                   const _Heading('Finance'),
                                   for (final (title, icon, route, color) in finance)
                                     _Pill(
