@@ -604,7 +604,12 @@ class _PodPageState extends ConsumerState<PodPage> {
       );
     }
     return FilledButton.icon(
-      onPressed: _photo == null || _uploading || _capturing != null ? null : _upload,
+      // With no photo yet the button takes it: the photo card may be scrolled out of sight.
+      onPressed: _uploading || _capturing != null
+          ? null
+          : _photo == null
+          ? () => _pick(ImageSource.camera)
+          : _upload,
       icon: Icon(_photo == null ? Icons.photo_camera_outlined : Icons.cloud_upload_outlined),
       label: Text(
         _uploading

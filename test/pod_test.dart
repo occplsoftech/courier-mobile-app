@@ -381,10 +381,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Photo could not be processed'), findsOneWidget);
       expect(find.text('Take delivery photo'), findsOneWidget, reason: 'no photo kept');
-      expect(
-        tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Take a photo to finish')).onPressed,
-        isNull,
-      );
+      expect(find.text('Upload POD'), findsNothing, reason: 'nothing to upload: the button only takes a photo');
       await tester.pump(const Duration(seconds: 5));
     });
   });
@@ -397,10 +394,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Photo could not be processed. Retake it.'), findsOneWidget);
       expect(find.text('Take delivery photo'), findsOneWidget, reason: 'no photo kept');
-      expect(
-        tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Take a photo to finish')).onPressed,
-        isNull,
-      );
+      expect(find.text('Upload POD'), findsNothing, reason: 'nothing to upload: the button only takes a photo');
       await tester.pump(const Duration(seconds: 5));
       expect(server.uploads, isEmpty);
     });
@@ -520,6 +514,16 @@ void main() {
     for (final k in ['capturedAt', 'latitude', 'longitude', 'accuracyM', 'locationAvailable']) {
       expect(fields.containsKey(k), isFalse, reason: k);
     }
+  });
+
+  testWidgets('the finish button takes the delivery photo when there is none yet', (tester) async {
+    final server = _Server();
+    await _open(tester, server);
+
+    await tester.tap(find.text('Take a photo to finish'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Upload POD'), findsOneWidget, reason: 'the photo is taken, the next step is to upload it');
   });
 
   testWidgets('a proof photo never stands in for the POD photo', (tester) async {
