@@ -221,6 +221,7 @@ class _PodPageState extends ConsumerState<PodPage> {
               receiver: _receiver.text,
               remarks: _remarks.text,
               savedAt: DateTime.now(),
+              afterDelivery: widget.afterDelivery,
             ),
           );
         } catch (_) {
@@ -816,7 +817,8 @@ class _PodPageState extends ConsumerState<PodPage> {
           ),
         ],
       ),
-      if (!podReady) _signatureCard(),
+      // Days after delivery the receiver is not there to sign.
+      if (!podReady && !widget.afterDelivery) _signatureCard(),
       if (s.status == 'OUT_FOR_DELIVERY' && _proof != null)
         ProofPhotosSection(
           key: ValueKey(_proof),

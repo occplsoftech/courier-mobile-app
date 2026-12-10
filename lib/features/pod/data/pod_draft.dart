@@ -17,6 +17,7 @@ class PodDraft {
     required this.receiver,
     required this.remarks,
     required this.savedAt,
+    this.afterDelivery = false,
   });
 
   final String userId;
@@ -29,6 +30,9 @@ class PodDraft {
   final String remarks;
   final DateTime savedAt;
 
+  /// Opened from My Deliveries for a shipment already delivered (POD after delivery).
+  final bool afterDelivery;
+
   Map<String, Object?> toJson() => {
     'userId': userId,
     'shipmentId': shipmentId,
@@ -37,6 +41,7 @@ class PodDraft {
     'receiver': receiver,
     'remarks': remarks,
     'savedAt': savedAt.toUtc().toIso8601String(),
+    'afterDelivery': afterDelivery,
   };
 
   static PodDraft? fromJson(Object? json) {
@@ -53,6 +58,7 @@ class PodDraft {
       receiver: json['receiver'] is String ? json['receiver'] as String : '',
       remarks: json['remarks'] is String ? json['remarks'] as String : '',
       savedAt: savedAt,
+      afterDelivery: json['afterDelivery'] == true,
     );
   }
 }

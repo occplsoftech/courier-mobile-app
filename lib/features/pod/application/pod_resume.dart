@@ -26,7 +26,11 @@ final podResumeProvider = Provider<void>((ref) {
     try {
       final draft = await ref.read(podDraftStoreProvider).read(userId: session.userId);
       if (draft == null || !ref.mounted) return;
-      unawaited(router.push('/pod?shipmentId=${Uri.encodeQueryComponent(draft.shipmentId)}&resume=1'));
+      unawaited(
+        router.push(
+          '/pod?shipmentId=${Uri.encodeQueryComponent(draft.shipmentId)}&resume=1${draft.afterDelivery ? '&after=1' : ''}',
+        ),
+      );
     } catch (_) {
       // No saved draft can be read: nothing to resume.
     }

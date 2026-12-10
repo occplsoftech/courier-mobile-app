@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/format.dart';
 import '../../../core/widgets/state_views.dart';
+import '../../auth/application/auth_controller.dart';
 import '../data/my_deliveries.dart';
 import '../data/my_work_repository.dart';
 import 'drs_widgets.dart';
@@ -162,40 +163,44 @@ class _MyDeliveriesTabsState extends ConsumerState<MyDeliveriesTabs> {
 
   List<Widget> _pod(List<DeliveryItem> items) {
     if (items.isEmpty) return const [_Empty(icon: Icons.verified_outlined, text: 'All photos uploaded')];
+    final canUpload = ref.read(sessionProvider)?.canUploadPod ?? true;
+    List<String> askOffice(List<String> lines) => canUpload ? lines : [...lines, 'Ask the office to upload'];
     return [
       for (final i in items)
         if (i.podState == PodState.rejected)
           _Card(
             color: _rejectedColor,
             title: i.receiverName ?? i.trackingNumber,
-            lines: [
+            lines: askOffice([
               [i.trackingNumber, if (i.deliveredAt != null) Fmt.date(i.deliveredAt!.toLocal())].join(' · '),
               'Rejected: ${i.podReason ?? 'photo not accepted'}',
-            ],
+            ]),
             actions: [
-              _Action(
-                'Upload again',
-                Icons.photo_camera,
-                _rejectedColor,
-                () => _open('/pod?shipmentId=${i.shipmentId}&after=1'),
-              ),
+              if (canUpload)
+                _Action(
+                  'Upload again',
+                  Icons.photo_camera,
+                  _rejectedColor,
+                  () => _open('/pod?shipmentId=${i.shipmentId}&after=1'),
+                ),
             ],
           )
         else
           _Card(
             color: _podColor,
             title: i.receiverName ?? i.trackingNumber,
-            lines: [
+            lines: askOffice([
               [i.trackingNumber, if (i.deliveredAt != null) Fmt.date(i.deliveredAt!.toLocal())].join(' · '),
               'No photo yet',
-            ],
+            ]),
             actions: [
-              _Action(
-                'Upload POD',
-                Icons.photo_camera,
-                _podColor,
-                () => _open('/pod?shipmentId=${i.shipmentId}&after=1'),
-              ),
+              if (canUpload)
+                _Action(
+                  'Upload POD',
+                  Icons.photo_camera,
+                  _podColor,
+                  () => _open('/pod?shipmentId=${i.shipmentId}&after=1'),
+                ),
             ],
           ),
     ];

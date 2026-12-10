@@ -94,7 +94,7 @@ void main() {
       'counts': {'pending': 2, 'delivered': 3, 'podPending': 2, 'podRejected': 1},
     };
 
-    Future<ProviderContainer> open(WidgetTester t) => pumpSignedInApp(
+    Future<ProviderContainer> open(WidgetTester t, {List<String> roles = const ['DELIVERY_PERSON']}) => pumpSignedInApp(
       t,
       (r) async => switch (r.path) {
         '/api/v1/me/deliveries' => (status: 200, body: ok(body)),
@@ -104,7 +104,7 @@ void main() {
         '/api/v1/me/thc' => (status: 200, body: ok([])),
         _ => (status: 200, body: ok(null)),
       },
-      roles: const ['DELIVERY_OPERATOR'],
+      roles: roles,
       permissions: perms,
       overrides: [dutyLocationSourceProvider.overrideWithValue(FakeDutyLocation())],
     );
@@ -165,6 +165,15 @@ void main() {
       await t.tap(find.byKey(const Key('tab-pod')));
       await t.pumpAndSettle();
       expect(find.text('All photos uploaded'), findsOneWidget);
+    });
+
+    testWidgets('Delivery Operator is told to ask the office, no upload button', (t) async {
+      await open(t, roles: const ['DELIVERY_OPERATOR']);
+      await t.tap(find.byKey(const Key('tab-pod')));
+      await t.pumpAndSettle();
+      expect(find.text('Upload again'), findsNothing);
+      expect(find.text('Upload POD'), findsNothing);
+      expect(find.text('Ask the office to upload'), findsNWidgets(2));
     });
   });
 }

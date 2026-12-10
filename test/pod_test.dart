@@ -601,6 +601,12 @@ void main() {
       expect(server.delivers, isEmpty);
     });
 
+    testWidgets('no signature pad after delivery', (tester) async {
+      await _open(tester, _Server(status: 'DELIVERED'), route: '/pod?shipmentId=s1&after=1');
+      expect(find.text('Take delivery photo'), findsOneWidget);
+      expect(find.text('Signature'), findsNothing);
+    });
+
     testWidgets('rejected POD after delivery asks for a new photo', (tester) async {
       final server = _Server(status: 'DELIVERED', existingPod: {'id': 'pod-0', 'verificationStatus': 'FAIL'});
       await _open(tester, server, route: '/pod?shipmentId=s1&after=1');
@@ -893,17 +899,19 @@ void main() {
   }
 
   group('Android closes the app while the camera is open', () {
-    String draftJson({String target = 'pod', String userId = 'user-1', DateTime? savedAt}) => jsonEncode(
-      PodDraft(
-        userId: userId,
-        shipmentId: 's1',
-        target: target == 'proof' ? PodPhotoTarget.proof : PodPhotoTarget.pod,
-        gallery: false,
-        receiver: 'Sita (neighbour)',
-        remarks: 'Left at gate',
-        savedAt: savedAt ?? DateTime.now(),
-      ).toJson(),
-    );
+    String draftJson({String target = 'pod', String userId = 'user-1', DateTime? savedAt, bool after = false}) =>
+        jsonEncode(
+          PodDraft(
+            userId: userId,
+            shipmentId: 's1',
+            afterDelivery: after,
+            target: target == 'proof' ? PodPhotoTarget.proof : PodPhotoTarget.pod,
+            gallery: false,
+            receiver: 'Sita (neighbour)',
+            remarks: 'Left at gate',
+            savedAt: savedAt ?? DateTime.now(),
+          ).toJson(),
+        );
 
     testWidgets('the camera keeps a draft only while it is open', (tester) async {
       String? during;
@@ -978,6 +986,20 @@ void main() {
       expect(server.uploads, isEmpty, reason: 'not used as the POD photo');
       expect(find.text('Take delivery photo'), findsOneWidget);
       expect(server.proofUploads, hasLength(1));
+    });
+
+    testWidgets('an after-delivery draft reopens in after-delivery mode', (tester) async {
+      final server = _Server(status: 'DELIVERED');
+      await _open(
+        tester,
+        server,
+        route: null,
+        prefs: {'pod.cameraDraft': draftJson(after: true)},
+        lostPhoto: () async => _jpegPhoto,
+      );
+
+      expect(find.textContaining('POD is only for shipments out for delivery'), findsNothing);
+      expect(find.text('Retake'), findsOneWidget, reason: 'the photo is back');
     });
 
     testWidgets('photo not recoverable: the page says so instead of failing silently', (tester) async {

@@ -40,6 +40,12 @@ class Session {
   /// so both get the delivery boy's app.
   bool get isDeliveryPerson => roles.contains('DELIVERY_PERSON') || roles.contains('DELIVERY_OPERATOR');
 
+  /// The server's POD upload (`PodVerificationServiceImpl.verify`) admits Delivery Person and office roles, not a
+  /// Delivery Operator alone: such a user is told to ask the office.
+  bool get canUploadPod =>
+      !roles.contains('DELIVERY_OPERATOR') ||
+      roles.any(const {'DELIVERY_PERSON', 'OPERATOR', 'BRANCH_MANAGER', 'COMPANY_ADMIN'}.contains);
+
   bool can(String permission) => permissions.contains(permission);
 
   /// Refresh a little before the server's expiry so requests rarely hit a 401.
