@@ -102,13 +102,20 @@ class AuthController extends Notifier<AuthState> implements TokenSource {
   }
 
   /// Throws [ApiException] with the server's message on failure.
-  Future<void> login({required String? companyCode, required String emailOrMobile, required String password}) async {
+  /// [newPassword] answers the server's PASSWORD_CHANGE_REQUIRED: a first sign-in on a password someone else gave.
+  Future<void> login({
+    required String? companyCode,
+    required String emailOrMobile,
+    required String password,
+    String? newPassword,
+  }) async {
     final code = companyCode?.trim().toUpperCase();
     final session = await _repo.login(
       companyCode: code,
       emailOrMobile: emailOrMobile.trim(),
       password: password,
       deviceId: await _store.deviceId(),
+      newPassword: newPassword,
     );
     await _store.writeCompanyCode(code);
     await _adopt(session);
