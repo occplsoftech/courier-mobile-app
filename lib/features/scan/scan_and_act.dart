@@ -52,7 +52,7 @@ Future<void> _run(BuildContext context, WidgetRef ref, ScanAction action, Shipme
     case ScanAction.notDelivered:
       await recordFailedDelivery(context, ref, shipmentId: s.id, shipmentNo: no);
     case ScanAction.takeOnMyDrs:
-      await context.push(at('/drs/self', 'number'));
+      await context.push(at('/drs/self', 'add'));
     case ScanAction.addToDrs:
       await context.push(at('/drs/new', 'awb'));
     case ScanAction.inScan:

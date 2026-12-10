@@ -176,7 +176,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/drs/self',
-        builder: (_, state) => MakeMyDrsPage(initialNumber: state.uri.queryParameters['number']),
+        builder: (_, state) => MakeMyDrsPage(add: state.uri.queryParameters['add']),
       ),
       GoRoute(
         path: '/drs/run',

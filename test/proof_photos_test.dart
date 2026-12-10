@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:branch_ops/features/pod/presentation/pod_photo_crop.dart';
 import 'package:branch_ops/app.dart';
 import 'package:branch_ops/core/network/api_client.dart';
 import 'package:branch_ops/core/network/auth_interceptor.dart';
@@ -125,6 +126,8 @@ Future<void> _open(
           return d;
         }),
         tokenSourceProvider.overrideWith((ref) => ref.watch(authControllerProvider.notifier)),
+        // The crop page needs real image decoding: keep the whole photo.
+        podPhotoCropperProvider.overrideWithValue((_, photo, {required camera}) async => PodCropUse(photo)),
         podImagePickerProvider.overrideWithValue((source) async {
           picked?.add(source);
           return _jpegPhoto;
