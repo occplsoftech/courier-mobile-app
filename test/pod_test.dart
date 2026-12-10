@@ -712,6 +712,17 @@ void main() {
     expect(server.delivers, hasLength(1));
   });
 
+  testWidgets('uploaded POD card shows the whole photo, so its stamp along the bottom is not cut off', (tester) async {
+    final server = _Server(
+      existingPod: {'id': 'pod-0', 'verificationStatus': 'PENDING', 'photoUrl': 'https://files.test/pod.jpg'},
+    );
+    await _open(tester, server);
+
+    final photo = tester.widget<Image>(find.byWidgetPredicate((w) => w is Image && w.image is NetworkImage));
+    expect((photo.image as NetworkImage).url, 'https://files.test/pod.jpg');
+    expect(photo.fit, BoxFit.contain, reason: 'cover crops the bottom, where the location stamp is');
+  });
+
   testWidgets('upload answer lost but POD landed: not uploaded twice', (tester) async {
     final server = _Server(uploadTimesOut: true);
     await _open(tester, server);
