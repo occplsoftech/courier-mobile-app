@@ -149,7 +149,7 @@ class DocumentService {
 
     final mode = modes.where((m) => m.id == s.paymentModeId).firstOrNull;
     final code = '${mode?.code ?? ''} ${mode?.name ?? ''}'.toUpperCase();
-    final modeText = code.contains('TBB') || code.contains('CREDIT')
+    final modeText = isCreditMode(mode)
         ? 'CREDIT'
         : (mode?.flags['collectAtDelivery'] ?? false) ||
               code.contains('TO PAY') ||

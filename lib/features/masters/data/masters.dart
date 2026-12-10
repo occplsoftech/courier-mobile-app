@@ -60,6 +60,12 @@ class Option {
   );
 }
 
+/// Credit (To Be Billed) payment mode: the customer is billed later, so screens show no amount.
+bool isCreditMode(Option? mode) {
+  final text = '${mode?.code ?? ''} ${mode?.name ?? ''}'.toUpperCase();
+  return text.contains('TBB') || text.contains('CREDIT');
+}
+
 class PincodeArea {
   const PincodeArea({required this.areaId, required this.label, required this.primary, required this.oda});
 

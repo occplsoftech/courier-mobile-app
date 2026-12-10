@@ -7,6 +7,7 @@ import '../../../core/format.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/result_animation.dart';
 import '../../../core/widgets/state_views.dart';
+import '../../masters/data/masters.dart';
 import '../../shipments/data/shipment_repository.dart';
 import '../../documents/document_page.dart';
 import '../../documents/document_service.dart';
@@ -70,7 +71,14 @@ class BookingDonePage extends ConsumerWidget {
                           ),
                         ],
                       ),
-                      if (value.charges?.netAmount != null) ...[
+                      if (value.charges?.netAmount != null &&
+                          !isCreditMode(
+                            ref
+                                .watch(paymentModesProvider)
+                                .value
+                                ?.where((m) => m.id == value.shipment.paymentModeId)
+                                .firstOrNull,
+                          )) ...[
                         const SizedBox(height: 14),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:branch_ops/app.dart';
+import 'package:branch_ops/features/masters/data/masters.dart';
 import 'package:branch_ops/core/network/api_client.dart';
 import 'package:branch_ops/core/network/auth_interceptor.dart';
 import 'package:branch_ops/core/storage/secure_store.dart';
@@ -152,6 +153,9 @@ void main() {
 
   group('booking screen', () {
     late List<RequestOptions> creates;
+
+    /// Payment mode of the booked shipment shp-1.
+    String? bookedMode;
     late List<RequestOptions> previews;
     late List<RequestOptions> estimates;
     late List<RequestOptions> links;
@@ -179,6 +183,7 @@ void main() {
               'content': [
                 {'id': 'pay-1', 'code': 'PAID', 'name': 'Paid'},
                 {'id': 'pay-2', 'code': 'COD', 'name': 'COD', 'cashOnDelivery': true},
+                {'id': 'pay-3', 'code': 'TBB', 'name': 'Credit'},
               ],
             }),
           );
@@ -247,7 +252,13 @@ void main() {
         case '/api/v1/shipments/shp-1':
           return (
             status: 200,
-            body: ok({'id': 'shp-1', 'shipmentNumber': 'BK-1', 'trackingNumber': 'AWB123', 'status': 'BOOKED'}),
+            body: ok({
+              'id': 'shp-1',
+              'shipmentNumber': 'BK-1',
+              'trackingNumber': 'AWB123',
+              'status': 'BOOKED',
+              'paymentModeId': ?bookedMode,
+            }),
           );
         case '/api/v1/shipments/shp-1/charges':
           return (status: 200, body: ok({'freight': 420, 'netAmount': 531.5}));
@@ -268,6 +279,7 @@ void main() {
       List<TextLine> photo = const [],
     }) async {
       creates = [];
+      bookedMode = null;
       previews = [];
       estimates = [];
       links = [];
@@ -352,6 +364,18 @@ void main() {
       expect(find.text('Shipment copy'), findsOneWidget, reason: 'print the web Shipment Copy right after booking');
       expect(find.text('Print labels'), findsOneWidget);
       expect(container.read(bookingDraftProvider).senderName, isEmpty, reason: 'draft cleared after booking');
+    });
+
+    testWidgets('booked screen shows no amount for a credit (TBB) shipment', (tester) async {
+      final container = await openBooking(tester, timeoutOnCreate: false);
+      bookedMode = 'pay-3';
+      await container.read(paymentModesProvider.future);
+      unawaited(container.read(routerProvider).push('/bookings/done/shp-1'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('BK-1'), findsOneWidget);
+      expect(find.textContaining('Net amount'), findsNothing);
+      expect(find.textContaining('₹531.50'), findsNothing);
     });
 
     testWidgets('server without the preview endpoint: estimate from the old previews, booking still works', (
