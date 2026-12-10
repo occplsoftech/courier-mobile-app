@@ -23,10 +23,20 @@ class CropDone extends CropResult {
 /// Shows the photo just taken; drag the corners or edges to keep only the details, drag
 /// inside to move the box. Pops a [CropResult], or null when closed.
 class PhotoCropPage extends StatefulWidget {
-  const PhotoCropPage({super.key, required this.image, this.retakeLabel = 'Retake'});
+  const PhotoCropPage({
+    super.key,
+    required this.image,
+    this.retakeLabel = 'Retake',
+    this.useLabel = 'Read details',
+    this.useIcon = Icons.document_scanner_outlined,
+  });
 
   final ui.Image image;
   final String retakeLabel;
+
+  /// The confirm button: booking reads the details off the kept part, POD just uses it.
+  final String useLabel;
+  final IconData useIcon;
 
   @override
   State<PhotoCropPage> createState() => _PhotoCropPageState();
@@ -186,11 +196,7 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: FilledButton.icon(
-                    onPressed: _use,
-                    icon: const Icon(Icons.document_scanner_outlined),
-                    label: const Text('Read details'),
-                  ),
+                  child: FilledButton.icon(onPressed: _use, icon: Icon(widget.useIcon), label: Text(widget.useLabel)),
                 ),
               ],
             ),

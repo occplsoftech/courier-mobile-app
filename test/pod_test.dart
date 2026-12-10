@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:branch_ops/core/network/api_client.dart';
 import 'package:branch_ops/core/network/auth_interceptor.dart';
@@ -13,7 +14,9 @@ import 'package:branch_ops/features/pod/data/pod_capture.dart';
 import 'package:branch_ops/features/pod/data/pod_stamp.dart';
 import 'package:branch_ops/features/pod/data/pod_draft.dart';
 import 'package:branch_ops/router.dart';
+import 'package:branch_ops/features/booking/presentation/photo_crop_page.dart';
 import 'package:branch_ops/features/pod/presentation/pod_page.dart';
+import 'package:branch_ops/features/pod/presentation/pod_photo_crop.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -249,6 +252,7 @@ Future<void> _open(
   DateTime Function()? clock,
   Uint8List? photo,
   Future<Uint8List> Function(Uint8List jpeg, PodStamp stamp)? stamp,
+  PodPhotoCropper? crop,
 }) async {
   tester.view.physicalSize = const Size(420, 1400);
   tester.view.devicePixelRatio = 1;
@@ -276,6 +280,8 @@ Future<void> _open(
         // Isolates do not finish under the widget-test fake clock: stamp inline.
         podStampRunnerProvider.overrideWithValue(stamp ?? (jpeg, _) async => burnStamp(jpeg, _overlay)),
         podSurroundingsProvider.overrideWithValue((_) async => (place: null, map: null)),
+        // The crop page needs real image decoding: keep the whole photo unless a test crops.
+        podPhotoCropperProvider.overrideWithValue(crop ?? (_, photo, {required camera}) async => PodCropUse(photo)),
         dutyLocationSourceProvider.overrideWithValue(FakeDutyLocation()),
       ],
       child: const BranchOpsApp(),
@@ -524,6 +530,110 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Upload POD'), findsOneWidget, reason: 'the photo is taken, the next step is to upload it');
+  });
+
+  group('crop after the photo', () {
+    final cropped = Uint8List.fromList(img.encodeJpg(img.Image(width: 300, height: 200)));
+
+    testWidgets('the picked photo goes to the crop step; the cropped one is stamped and uploaded', (tester) async {
+      final server = _Server();
+      final offered = <(Uint8List, bool)>[];
+      final stamped = <Uint8List>[];
+      await _open(
+        tester,
+        server,
+        crop: (_, photo, {required camera}) async {
+          offered.add((photo, camera));
+          return PodCropUse(cropped);
+        },
+        stamp: (jpeg, _) async {
+          stamped.add(jpeg);
+          return burnStamp(jpeg, _overlay);
+        },
+      );
+      await tester.tap(find.text('Take delivery photo'));
+      await tester.pumpAndSettle();
+
+      expect(offered.single.$1, _jpegPhoto, reason: 'the photo as taken');
+      expect(offered.single.$2, isTrue, reason: 'from the camera');
+      expect(stamped.single, cropped, reason: 'the stamp goes on the cropped photo, never cut off by the crop');
+      await tester.tap(find.text('Upload POD'));
+      await tester.pumpAndSettle();
+      expect(server.uploads, hasLength(1));
+    });
+
+    testWidgets('Retake opens the camera again', (tester) async {
+      final server = _Server();
+      var picks = 0;
+      var crops = 0;
+      await _open(
+        tester,
+        server,
+        picker: (_) async {
+          picks++;
+          return _jpegPhoto;
+        },
+        crop: (_, photo, {required camera}) async => ++crops == 1 ? const PodCropRetake() : PodCropUse(photo),
+      );
+      await tester.tap(find.text('Take delivery photo'));
+      await tester.pumpAndSettle();
+
+      expect(picks, 2);
+      expect(find.text('Upload POD'), findsOneWidget);
+    });
+
+    testWidgets('closing the crop page keeps no photo', (tester) async {
+      final server = _Server();
+      await _open(tester, server, crop: (_, _, {required camera}) async => null);
+      await tester.tap(find.text('Take delivery photo'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Upload POD'), findsNothing);
+      expect(find.text('Take delivery photo'), findsOneWidget);
+      expect(server.uploads, isEmpty);
+    });
+
+    testWidgets('a proof photo can be cropped too', (tester) async {
+      final server = _Server();
+      var crops = 0;
+      await _open(
+        tester,
+        server,
+        crop: (_, photo, {required camera}) async {
+          crops++;
+          return PodCropUse(photo);
+        },
+      );
+      await tester.tap(find.text('Add photo'));
+      await tester.pumpAndSettle();
+
+      expect(crops, 1);
+    });
+  });
+
+  group('crop page buttons', () {
+    Future<void> show(WidgetTester tester, Widget page) async {
+      await tester.pumpWidget(MaterialApp(home: page));
+      await tester.pump();
+    }
+
+    late ui.Image image;
+    setUp(() async {
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder).drawRect(const Rect.fromLTWH(0, 0, 40, 30), Paint());
+      image = recorder.endRecording().toImageSync(40, 30);
+    });
+
+    testWidgets('POD crop confirms with Use photo', (tester) async {
+      await show(tester, PhotoCropPage(image: image, useLabel: 'Use photo', useIcon: Icons.check));
+      expect(find.text('Use photo'), findsOneWidget);
+      expect(find.text('Read details'), findsNothing);
+    });
+
+    testWidgets('booking crop still confirms with Read details', (tester) async {
+      await show(tester, PhotoCropPage(image: image));
+      expect(find.text('Read details'), findsOneWidget);
+    });
   });
 
   testWidgets('a proof photo never stands in for the POD photo', (tester) async {
