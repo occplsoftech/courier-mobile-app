@@ -173,6 +173,40 @@ void main() {
     expect(find.textContaining('failed'), findsOneWidget, reason: 'only the run with failures shows a chip');
   });
 
+  testWidgets('run card marks a DRS I made myself as Self DRS', (t) async {
+    t.view.physicalSize = const Size(1080, 6000);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await pumpSignedInApp(
+      t,
+      server(
+        runs: [
+          {
+            'deliveryUserId': 'u-1',
+            'deliveryBranchId': 'branch-1',
+            'runDate': _day(DateTime.now()),
+            'drsNumber': 'DRS-002',
+            'shipmentCount': 2,
+            'pendingCount': 2,
+            'selfMade': true,
+          },
+          {
+            'deliveryUserId': 'u-1',
+            'deliveryBranchId': 'branch-1',
+            'runDate': _day(DateTime.now()),
+            'drsNumber': 'DRS-001',
+            'shipmentCount': 1,
+            'pendingCount': 1,
+          },
+        ],
+      ),
+      roles: const ['DELIVERY_OPERATOR'],
+      permissions: _perms,
+    );
+
+    expect(find.text('Self DRS'), findsOneWidget, reason: 'only the run the rider made himself');
+  });
+
   testWidgets('THCs read-only', (t) async {
     await pumpSignedInApp(t, server(), roles: const ['DELIVERY_PERSON'], permissions: _perms, overrides: _onDuty());
 

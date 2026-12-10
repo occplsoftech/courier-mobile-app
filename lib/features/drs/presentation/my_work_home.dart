@@ -105,6 +105,7 @@ class _RunCard extends ConsumerWidget {
             TintPill('${run.deliveredCount} delivered', color: AppColors.success),
             TintPill('${run.pendingCount} pending', color: AppColors.orange),
             if (run.failedCount > 0) TintPill('${run.failedCount} failed', color: AppColors.danger),
+            if (run.selfMade) const TintPill('Self DRS', color: Color(0xFF6D28D9)),
           ],
         ),
       ],
