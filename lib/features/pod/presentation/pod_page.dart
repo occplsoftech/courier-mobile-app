@@ -750,7 +750,8 @@ class _PodPageState extends ConsumerState<PodPage> {
     // The shipment reply has the COD goods amount but not our freight: that is read only when it is what to collect.
     String? label({num? freight, bool loading = false}) =>
         collectLabel(s.paymentModeId, netAmount: freight, codAmount: s.n('codAmount'), modes: modes, loading: loading);
-    var collect = label();
+    // Already delivered: whatever was due was collected then.
+    var collect = widget.afterDelivery ? null : label();
     if (collect != null &&
         collectAmount(modes.where((m) => m.id == s.paymentModeId).firstOrNull, codAmount: s.n('codAmount')) == null) {
       final freight = ref.watch(_freightProvider(s.id));
@@ -781,11 +782,14 @@ class _PodPageState extends ConsumerState<PodPage> {
       if (podReady)
         _ExistingPod(
           pod: _pod!,
-          onReplace: () => setState(() {
-            _replacing = true;
-            _photo = null;
-            _capture = null;
-          }),
+          // After delivery the server takes a new photo only once the office rejects this one.
+          onReplace: widget.afterDelivery
+              ? null
+              : () => setState(() {
+                  _replacing = true;
+                  _photo = null;
+                  _capture = null;
+                }),
         )
       else ...[
         if (_pod != null && _pod!.usable && !_replacing && !podReady)
@@ -868,7 +872,7 @@ class _ExistingPod extends StatelessWidget {
   const _ExistingPod({required this.pod, required this.onReplace});
 
   final PodVerification pod;
-  final VoidCallback onReplace;
+  final VoidCallback? onReplace;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -907,7 +911,7 @@ class _ExistingPod extends StatelessWidget {
             const SizedBox(height: 6),
             for (final r in pod.reasons) Text('• $r', style: const TextStyle(fontSize: 12)),
           ],
-          TextButton(onPressed: onReplace, child: const Text('Upload a different photo')),
+          if (onReplace != null) TextButton(onPressed: onReplace, child: const Text('Upload a different photo')),
         ],
       ),
     ),

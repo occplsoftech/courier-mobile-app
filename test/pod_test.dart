@@ -7,6 +7,7 @@ import 'package:branch_ops/core/network/auth_interceptor.dart';
 import 'package:branch_ops/core/storage/secure_store.dart';
 import 'package:branch_ops/app.dart';
 import 'package:branch_ops/features/auth/application/auth_controller.dart';
+import 'package:branch_ops/features/duty/application/duty_controller.dart';
 import 'package:branch_ops/features/duty/data/duty_location.dart';
 import 'package:branch_ops/features/pod/data/pod_capture.dart';
 import 'package:branch_ops/features/pod/data/pod_stamp.dart';
@@ -71,7 +72,11 @@ class _Server {
     this.payment = const {},
     this.netAmount,
     this.permissions = const [],
+    this.onDuty = true,
   });
+
+  /// Whether the caller has an open duty.
+  final bool onDuty;
 
   /// Granted on top of the POD permissions, e.g. SHIPMENT_CREATE to read charges.
   final List<String> permissions;
@@ -173,7 +178,7 @@ class _Server {
         if (deliverTimesOut) throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
         return (status: 200, body: ok(_shipment(status: 'DELIVERED')));
       case '/api/v1/me/duty':
-        return (status: 200, body: ok(dutyJson())); // POD opens only on duty
+        return (status: 200, body: ok(onDuty ? dutyJson() : null)); // POD opens only on duty
       case '/api/v1/me/locations':
         return (status: 200, body: ok({'accepted': 0, 'dropped': 0}));
       case '/api/v1/me/drs' when myRun:
@@ -612,6 +617,46 @@ void main() {
       await _open(tester, server, route: '/pod?shipmentId=s1&after=1');
       expect(find.textContaining('Previous POD was rejected'), findsOneWidget);
       expect(find.text('Take delivery photo'), findsOneWidget);
+    });
+
+    testWidgets('a delivery person off duty can still upload a POD after delivery', (tester) async {
+      final server = _Server(status: 'DELIVERED', roles: ['DELIVERY_PERSON'], onDuty: false);
+      await _open(tester, server, route: '/pod?shipmentId=s1&after=1');
+      expect(find.byType(PodPage), findsOneWidget);
+      expect(find.text('Take delivery photo'), findsOneWidget);
+      expect(find.text(dutyRequiredMessage), findsNothing);
+    });
+
+    testWidgets('off duty, delivering (not after delivery) still needs duty', (tester) async {
+      final server = _Server(roles: ['DELIVERY_PERSON'], onDuty: false);
+      await _open(tester, server, route: '/pod?shipmentId=s1');
+      expect(find.byType(PodPage), findsNothing);
+      expect(find.text(dutyRequiredMessage), findsOneWidget);
+    });
+
+    testWidgets('no amount to collect after delivery', (tester) async {
+      await _open(
+        tester,
+        _Server(status: 'DELIVERED', payment: {'paymentModeId': 'topay'}, netAmount: 450),
+        route: '/pod?shipmentId=s1&after=1',
+      );
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.textContaining('Collect'), findsNothing);
+    });
+
+    testWidgets('POD waiting for review after delivery offers no other photo', (tester) async {
+      final server = _Server(status: 'DELIVERED', existingPod: {'id': 'pod-0', 'verificationStatus': 'PENDING'});
+      await _open(tester, server, route: '/pod?shipmentId=s1&after=1');
+      expect(find.text('POD uploaded, waiting for company review'), findsOneWidget);
+      expect(find.text('Upload a different photo'), findsNothing);
+    });
+
+    testWidgets('before delivery a POD on file can still be replaced', (tester) async {
+      final server = _Server(existingPod: {'id': 'pod-0', 'verificationStatus': 'PENDING'});
+      await _open(tester, server);
+      expect(find.text('Upload a different photo'), findsOneWidget);
     });
 
     testWidgets('normal mode still refuses a delivered shipment', (tester) async {

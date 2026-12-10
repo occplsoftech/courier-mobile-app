@@ -58,7 +58,8 @@ const _routePermissions = {
 /// Failed-attempt recording is a sheet on the run page, not a route.
 const _deliveryPersonRoutes = ['/home', '/attendance', '/drs/run', '/drs/self', '/pod', '/petty-cash'];
 
-/// Release 2: a delivery person opens a run or POD only while on duty.
+/// Release 2: a delivery person opens a run or POD only while on duty. A POD for a shipment he already
+/// delivered (`/pod?after=1`) is paperwork, not a delivery: it may be uploaded off duty.
 const _onDutyRoutes = ['/drs/run', '/drs/self', '/pod'];
 
 /// App-wide messenger, so a redirect can explain itself.
@@ -108,7 +109,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         AuthSignedOut() => at == '/login' ? null : '/login',
         AuthSignedIn(:final session) when session.operatingBranchId == null => at == '/no-branch' ? null : '/no-branch',
         AuthSignedIn(:final session) when !_allowed(session, at) => '/home',
-        AuthSignedIn(:final session) when session.isDeliveryPerson && _onDutyRoutes.contains(at) && !onDuty.value =>
+        AuthSignedIn(:final session)
+            when session.isDeliveryPerson &&
+                _onDutyRoutes.contains(at) &&
+                !(at == '/pod' && state.uri.queryParameters['after'] == '1') &&
+                !onDuty.value =>
           _offDutyHome(),
         AuthSignedIn() => (at == '/login' || at == '/startup' || at == '/no-branch') ? '/home' : null,
       };
