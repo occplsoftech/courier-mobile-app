@@ -16,6 +16,7 @@ import 'features/booking/presentation/booking_page.dart';
 import 'features/dashboard/presentation/dashboard_page.dart';
 import 'features/drs/presentation/delivery_page.dart';
 import 'features/drs/presentation/drs_run_page.dart';
+import 'features/drs/presentation/make_my_drs_page.dart';
 import 'features/drs/presentation/new_drs_page.dart';
 import 'features/drs/presentation/receive_page.dart';
 import 'features/duty/application/duty_controller.dart';
@@ -55,10 +56,10 @@ const _routePermissions = {
 
 /// A delivery person's whole app: Home, attendance, their run, a shipment, and POD capture.
 /// Failed-attempt recording is a sheet on the run page, not a route.
-const _deliveryPersonRoutes = ['/home', '/attendance', '/drs/run', '/pod', '/petty-cash'];
+const _deliveryPersonRoutes = ['/home', '/attendance', '/drs/run', '/drs/self', '/pod', '/petty-cash'];
 
 /// Release 2: a delivery person opens a run or POD only while on duty.
-const _onDutyRoutes = ['/drs/run', '/pod'];
+const _onDutyRoutes = ['/drs/run', '/drs/self', '/pod'];
 
 /// App-wide messenger, so a redirect can explain itself.
 final rootMessengerKey = GlobalKey<ScaffoldMessengerState>();
@@ -69,6 +70,8 @@ bool _allowed(Session session, String location) {
         location.startsWith('/shipments/') ||
         location.startsWith('/petty-cash/');
   }
+  // Make my DRS is the delivery boy's own; office staff make a DRS on New DRS.
+  if (location == '/drs/self') return false;
   for (final e in _routePermissions.entries) {
     if (location == e.key || location.startsWith('${e.key}/')) return session.can(e.value);
   }
@@ -163,6 +166,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, state) => ThcPage(manifestId: state.uri.queryParameters['manifestId']),
       ),
       GoRoute(path: '/drs/new', builder: (_, _) => const NewDrsPage()),
+      GoRoute(path: '/drs/self', builder: (_, _) => const MakeMyDrsPage()),
       GoRoute(
         path: '/drs/run',
         builder: (_, state) {
