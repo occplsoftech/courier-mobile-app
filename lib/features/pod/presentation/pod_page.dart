@@ -37,9 +37,12 @@ final _freightProvider = FutureProvider.autoDispose.family<num?, String>(
 
 /// POD: find the shipment, upload proof, then close the delivery on the server.
 class PodPage extends ConsumerStatefulWidget {
-  const PodPage({super.key, this.shipmentId, this.resume = false});
+  const PodPage({super.key, this.shipmentId, this.resume = false, this.afterDelivery = false});
 
   final String? shipmentId;
+
+  /// My Deliveries: a missing or rejected POD for a shipment already delivered. Upload only, no delivery step.
+  final bool afterDelivery;
 
   /// Android closed the app while the camera was open: restore the saved draft and the photo.
   final bool resume;
@@ -162,7 +165,7 @@ class _PodPageState extends ConsumerState<PodPage> {
     try {
       final repo = ref.read(shipmentRepositoryProvider);
       final s = byId != null ? await repo.byId(byId) : await _byNumber(awb!);
-      if (s.status != 'OUT_FOR_DELIVERY') {
+      if (s.status != 'OUT_FOR_DELIVERY' && !(widget.afterDelivery && s.status == 'DELIVERED')) {
         throw ApiException(
           ApiErrorKind.validation,
           '${s.number} is ${statusStyle(s.status).label.toLowerCase()}. '
@@ -329,6 +332,9 @@ class _PodPageState extends ConsumerState<PodPage> {
     }
   }
 
+  String get _savedText =>
+      widget.afterDelivery ? 'POD uploaded. The office will check it.' : 'Proof of delivery is saved.';
+
   Future<void> _upload() async {
     final s = _shipment;
     if (s == null || _photo == null || _uploading) return;
@@ -358,7 +364,7 @@ class _PodPageState extends ConsumerState<PodPage> {
         _pod = pod;
         _replacing = false;
       });
-      showSubmitSuccess(context, 'Proof of delivery is saved.', title: 'POD uploaded');
+      showSubmitSuccess(context, _savedText, title: 'POD uploaded');
     } on ApiException catch (e) {
       if (!mounted) return;
       if (e.outcomeUnknown) {
@@ -387,7 +393,7 @@ class _PodPageState extends ConsumerState<PodPage> {
             _pod = latest;
             _replacing = false;
           });
-          showSubmitSuccess(context, 'Proof of delivery is saved.', title: 'POD uploaded');
+          showSubmitSuccess(context, _savedText, title: 'POD uploaded');
           return;
         }
       }
@@ -581,6 +587,9 @@ class _PodPageState extends ConsumerState<PodPage> {
 
   /// The next step, always in the same place. When it cannot be taken yet, it says what is missing.
   Widget _finishButton() {
+    if (_podReady && widget.afterDelivery) {
+      return JobButton.deliver(onPressed: () => context.pop(), icon: Icons.check, label: 'Done');
+    }
     if (_podReady) {
       final missing = _needsInstallation && _installed == null;
       return JobButton.deliver(
@@ -815,7 +824,7 @@ class _PodPageState extends ConsumerState<PodPage> {
           cameraOnly: cameraOnly,
           pick: _picker(PodPhotoTarget.proof),
         ),
-      if (podReady) ...[
+      if (podReady && !widget.afterDelivery) ...[
         const SizedBox(height: 12),
         TextField(
           controller: _remarks,
@@ -843,7 +852,7 @@ class _PodPageState extends ConsumerState<PodPage> {
         ],
       ],
       const SizedBox(height: 8),
-      if (canRecordFailedDelivery(ref))
+      if (canRecordFailedDelivery(ref) && !widget.afterDelivery)
         TextButton.icon(
           onPressed: _delivering || _uploading ? null : _cannotDeliver,
           icon: const Icon(Icons.report_problem_outlined, color: AppColors.danger),

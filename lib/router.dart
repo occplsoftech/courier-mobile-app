@@ -192,6 +192,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, state) => PodPage(
           shipmentId: state.uri.queryParameters['shipmentId'],
           resume: state.uri.queryParameters['resume'] == '1',
+          afterDelivery: state.uri.queryParameters['after'] == '1',
         ),
       ),
       GoRoute(

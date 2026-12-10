@@ -581,6 +581,39 @@ void main() {
     });
   });
 
+  group('POD after delivery', () {
+    testWidgets('after-delivery upload does not call deliver', (tester) async {
+      final server = _Server(status: 'DELIVERED');
+      await _open(tester, server, route: '/pod?shipmentId=s1&after=1');
+
+      expect(find.text('Could not deliver?'), findsNothing);
+      await tester.tap(find.text('Take delivery photo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Upload POD'));
+      await tester.pumpAndSettle();
+
+      expect(server.uploads, hasLength(1));
+      expect(find.text('POD uploaded. The office will check it.'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.text('Complete delivery'), findsNothing);
+      expect(find.text('Done'), findsOneWidget);
+      expect(server.delivers, isEmpty);
+    });
+
+    testWidgets('rejected POD after delivery asks for a new photo', (tester) async {
+      final server = _Server(status: 'DELIVERED', existingPod: {'id': 'pod-0', 'verificationStatus': 'FAIL'});
+      await _open(tester, server, route: '/pod?shipmentId=s1&after=1');
+      expect(find.textContaining('Previous POD was rejected'), findsOneWidget);
+      expect(find.text('Take delivery photo'), findsOneWidget);
+    });
+
+    testWidgets('normal mode still refuses a delivered shipment', (tester) async {
+      await _open(tester, _Server(status: 'DELIVERED'));
+      expect(find.textContaining('POD is only for shipments out for delivery'), findsOneWidget);
+    });
+  });
+
   testWidgets('shipment not out for delivery cannot get a POD', (tester) async {
     await _open(tester, _Server(status: 'IN_SCAN'));
     expect(find.textContaining('POD is only for shipments out for delivery'), findsOneWidget);
