@@ -22,7 +22,8 @@ impossible to miss.
 - No change for office users, vendors or managers.
 - No date picker; 7 days is fixed.
 - No new POD camera: the existing `/pod?shipmentId=` screen is reused.
-- No change to how delivery, POD upload or POD checking work.
+- No change to how delivery or POD checking work. POD upload changes only as in "POD after delivery" below
+  (user approved, 2026-12-10).
 
 ## Anti-goals
 
@@ -80,6 +81,21 @@ Rules:
 - podPending = delivered items with state NONE or REJECTED; REJECTED first, then newest.
 - Read only; no writes. Shipment details (receiver, address, contact, COD) come from the shipment rows in one
   batch load.
+
+## POD after delivery (user approved)
+
+Today the server refuses a POD upload unless the shipment is OUT_FOR_DELIVERY, so a delivered shipment with no
+or a rejected POD cannot be fixed by the rider. New rule in `PodVerificationServiceImpl.verify`: also accept a
+DELIVERED shipment when all hold —
+- the caller is the delivery user on its assignment;
+- it was delivered less than 7 days ago;
+- its latest POD is missing or FAIL (rejected). PENDING or PASS: refuse "POD already uploaded for <number>.".
+Refusal text otherwise: "POD after delivery is only for your own deliveries of the last 7 days.". The new POD
+starts PENDING like any other; the shipment status does not change. Who may call `verify` does not change.
+
+App: the POD screen gets an after-delivery mode, opened from the POD tab as `/pod?shipmentId=<id>&after=1`.
+In this mode it accepts a DELIVERED shipment, uploads the photo, and does not call the deliver step. Button text
+"Upload POD"; success message "POD uploaded. The office will check it.".
 
 ## Left to the builder
 
