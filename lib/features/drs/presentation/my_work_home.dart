@@ -37,6 +37,13 @@ class MyWorkHome extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               children: [
                 const DutyCard(),
+                const SizedBox(height: 12),
+                JobButton(
+                  label: 'Make my DRS',
+                  icon: Icons.qr_code_scanner,
+                  colors: const [AppColors.primary, AppColors.primaryDark],
+                  onPressed: () => context.push('/drs/self'),
+                ),
                 const GroupHeading("Today's runs"),
                 ...switch (runs) {
                   AsyncData(:final value) when value.isEmpty => [

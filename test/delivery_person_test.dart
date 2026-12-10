@@ -117,6 +117,26 @@ void main() {
     expect(drsRun.queryParameters['deliveryUserId'], 'u-1');
   });
 
+  testWidgets('Delivery Operator is a delivery boy: sees only own runs', (t) async {
+    await pumpSignedInApp(
+      t,
+      server(),
+      roles: const ['DELIVERY_OPERATOR'],
+      permissions: const [..._perms, 'SHIPMENT_UPDATE', 'MANIFEST_RECEIVE', 'DELIVERY_UPDATE'],
+      overrides: _onDuty(),
+    );
+
+    expect(find.text("Today's runs"), findsOneWidget);
+    expect(find.text('DRS-001'), findsOneWidget);
+    expect(seen.any((r) => r.path == '/api/v1/me/drs'), isTrue);
+    expect(
+      seen.any((r) => r.path == '/api/v1/shipment-movement/drs'),
+      isFalse,
+      reason: "never loads the whole branch's DRS list",
+    );
+    expect(find.text('Home'), findsNothing, reason: 'no bottom bar for a delivery boy');
+  });
+
   testWidgets('run card shows failed count', (t) async {
     await pumpSignedInApp(
       t,
