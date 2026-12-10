@@ -10,7 +10,9 @@ import '../../../core/widgets/ui.dart';
 import '../../duty/application/duty_controller.dart';
 import '../../duty/presentation/duty_card.dart';
 import '../data/drs_repository.dart';
+import '../data/my_deliveries.dart';
 import '../data/my_work_repository.dart';
+import 'my_deliveries_tabs.dart';
 
 /// Home for a delivery person: their own runs (today and yesterday, as the server
 /// returns them) and the THCs they are driving.
@@ -24,6 +26,7 @@ class MyWorkHome extends ConsumerWidget {
 
     Future<void> refresh() {
       ref.invalidate(myThcsProvider);
+      ref.invalidate(myDeliveriesProvider);
       return ref.refresh(myRunsProvider.future);
     }
 
@@ -38,6 +41,8 @@ class MyWorkHome extends ConsumerWidget {
               children: [
                 const DutyCard(),
                 const SizedBox(height: 12),
+                const MyDeliveriesTabs(),
+                const SizedBox(height: 4),
                 JobButton(
                   label: 'Make my DRS',
                   icon: Icons.qr_code_scanner,

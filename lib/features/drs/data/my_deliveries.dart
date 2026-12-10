@@ -73,7 +73,8 @@ class MyDeliveries {
     this.podRejectedCount = 0,
   });
 
-  factory MyDeliveries.fromJson(Map<String, dynamic> j) {
+  factory MyDeliveries.fromJson(Map<String, dynamic>? j) {
+    if (j == null) return const MyDeliveries();
     final c = (j['counts'] as Map?)?.cast<String, dynamic>() ?? const {};
     int n(String k) => (c[k] as num?)?.toInt() ?? 0;
     return MyDeliveries(

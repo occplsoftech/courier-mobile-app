@@ -122,7 +122,7 @@ class MyWorkRepository {
   /// My Deliveries: pending, delivered in the last 7 days, and POD still to upload.
   Future<MyDeliveries> deliveries() => _api.get(
     '/api/v1/me/deliveries',
-    parse: (d) => MyDeliveries.fromJson((d as Map).cast<String, dynamic>()),
+    parse: (d) => MyDeliveries.fromJson(d is Map ? d.cast<String, dynamic>() : null),
   );
 
   Future<List<MyThc>> thcs() => _api.get('/api/v1/me/thc', parse: (d) => jList(d).map(MyThc.fromJson).toList());

@@ -176,6 +176,7 @@ void main() {
   testWidgets('THCs read-only', (t) async {
     await pumpSignedInApp(t, server(), roles: const ['DELIVERY_PERSON'], permissions: _perms, overrides: _onDuty());
 
+    await t.scrollUntilVisible(find.text('My THCs'), 100);
     expect(find.text('My THCs'), findsOneWidget);
     await t.scrollUntilVisible(find.text('THC-77'), 100);
     expect(find.text('THC-77'), findsOneWidget);
