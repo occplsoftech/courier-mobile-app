@@ -18,7 +18,10 @@ import 'drs_camera.dart';
 ///
 /// The camera strip is on from the start; Type no. pauses it and opens the number field, Scan brings it back.
 class MakeMyDrsPage extends ConsumerStatefulWidget {
-  const MakeMyDrsPage({super.key});
+  const MakeMyDrsPage({super.key, this.add});
+
+  /// A shipment number to put in the list on opening (from the Scan button).
+  final String? add;
 
   @override
   ConsumerState<MakeMyDrsPage> createState() => _MakeMyDrsPageState();
@@ -44,6 +47,12 @@ class _MakeMyDrsPageState extends ConsumerState<MakeMyDrsPage> {
 
   /// What the last scan or typed number did, shown under the counter.
   ({String text, bool ok})? _note;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.add case final n?) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _add(n) : null);
+  }
 
   @override
   void dispose() {

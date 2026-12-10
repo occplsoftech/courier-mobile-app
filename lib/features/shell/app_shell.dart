@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'app_drawer.dart';
 import 'branch_header.dart';
 import 'scan_menu.dart';
+import 'smart_scan.dart';
 import '../auth/application/auth_controller.dart';
 import '../vendor/data/vendor_repository.dart';
 import '../../core/theme/app_theme.dart';
@@ -81,8 +82,17 @@ class _AppShellState extends ConsumerState<AppShell> {
         drawer: const AppDrawer(),
         drawerScrimColor: AppColors.scrim,
         body: shell,
-        floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
-        floatingActionButton: !canScan || typing ? null : _ScanButton(onPressed: () => openScan(context, ref)),
+        // A delivery person has no bar: his Scan button floats, and shows what he can do with the scanned shipment.
+        floatingActionButtonLocation: deliveryPerson
+            ? FloatingActionButtonLocation.centerFloat
+            : FloatingActionButtonLocation.centerDocked,
+        floatingActionButton: typing
+            ? null
+            : deliveryPerson
+            ? _ScanButton(onPressed: () => openSmartScan(context, ref))
+            : canScan
+            ? _ScanButton(onPressed: () => openScan(context, ref))
+            : null,
         // Bottom bar on every screen size, tablets included.
         // A delivery person's shell shows Home only: nothing to switch to, so no bar.
         bottomNavigationBar: deliveryPerson
