@@ -80,6 +80,7 @@ class DrsRun {
     this.deliveredCount = 0,
     this.pendingCount = 0,
     this.failedCount = 0,
+    this.selfMade = false,
   });
 
   final String? deliveryUserId;
@@ -96,6 +97,9 @@ class DrsRun {
 
   /// Failed attempts on this run; not counted as pending.
   final int failedCount;
+
+  /// The delivery boy made this DRS himself (Make my DRS).
+  final bool selfMade;
 
   /// The run's own screen.
   String get route => Uri(
@@ -139,6 +143,7 @@ class DrsRun {
     deliveredCount: jInt(j['deliveredCount']) ?? 0,
     pendingCount: jInt(j['pendingCount']) ?? 0,
     failedCount: jInt(j['failedCount']) ?? 0,
+    selfMade: j['selfMade'] == true,
   );
 }
 

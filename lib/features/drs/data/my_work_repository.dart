@@ -4,6 +4,7 @@ import '../../../core/format.dart';
 import '../../../core/network/api_client.dart';
 import '../../auth/application/auth_controller.dart';
 import 'drs_repository.dart';
+import 'my_deliveries.dart';
 
 /// A manifest (THC) the signed-in delivery person is driving. Read-only.
 class MyThc {
@@ -116,6 +117,12 @@ class MyWorkRepository {
     '/api/v1/me/drs',
     body: {'shipmentIds': shipmentIds, 'vehicleId': vehicleId},
     parse: (d) => SelfDrsResult.fromJson(jMap(d)),
+  );
+
+  /// My Deliveries: pending, delivered in the last 7 days, and POD still to upload.
+  Future<MyDeliveries> deliveries() => _api.get(
+    '/api/v1/me/deliveries',
+    parse: (d) => MyDeliveries.fromJson(d is Map ? d.cast<String, dynamic>() : null),
   );
 
   Future<List<MyThc>> thcs() => _api.get('/api/v1/me/thc', parse: (d) => jList(d).map(MyThc.fromJson).toList());

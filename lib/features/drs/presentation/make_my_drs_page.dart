@@ -9,6 +9,7 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/scanner_page.dart';
 import '../../../core/widgets/ui.dart';
+import '../data/my_deliveries.dart';
 import '../data/my_work_repository.dart';
 
 /// Make my DRS: the delivery boy scans or types shipment numbers of his branch and puts them on a new DRS in his
@@ -138,6 +139,7 @@ class _MakeMyDrsPageState extends ConsumerState<MakeMyDrsPage> {
         });
         if (went > 0) {
           ref.invalidate(myRunsProvider);
+          ref.invalidate(myDeliveriesProvider);
           _say('$went went out on your DRS. ${e.message}');
           return;
         }
@@ -185,7 +187,10 @@ class _MakeMyDrsPageState extends ConsumerState<MakeMyDrsPage> {
     );
     if (!mounted) return;
     if (open == true) return _openRun(drsNumber);
-    if (drsNumber != null) ref.invalidate(myRunsProvider);
+    if (drsNumber != null) {
+      ref.invalidate(myRunsProvider);
+      ref.invalidate(myDeliveriesProvider);
+    }
     setState(() {
       // Sent rows that went leave the list; the ones that did not turn red with their reason.
       final failedIds = {for (final f in failed) f.shipmentId};
@@ -202,6 +207,7 @@ class _MakeMyDrsPageState extends ConsumerState<MakeMyDrsPage> {
   /// Refreshes My Work and opens the new run ([drsNumber] null after a lost answer: back to My Work).
   Future<void> _openRun(String? drsNumber) async {
     ref.invalidate(myRunsProvider);
+    ref.invalidate(myDeliveriesProvider);
     final runs = await ref.read(myRunsProvider.future).catchError((_) => const <Never>[]);
     if (!mounted) return;
     final run = drsNumber == null ? null : runs.where((r) => r.drsNumber == drsNumber).firstOrNull;

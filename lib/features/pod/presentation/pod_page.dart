@@ -37,9 +37,12 @@ final _freightProvider = FutureProvider.autoDispose.family<num?, String>(
 
 /// POD: find the shipment, upload proof, then close the delivery on the server.
 class PodPage extends ConsumerStatefulWidget {
-  const PodPage({super.key, this.shipmentId, this.resume = false});
+  const PodPage({super.key, this.shipmentId, this.resume = false, this.afterDelivery = false});
 
   final String? shipmentId;
+
+  /// My Deliveries: a missing or rejected POD for a shipment already delivered. Upload only, no delivery step.
+  final bool afterDelivery;
 
   /// Android closed the app while the camera was open: restore the saved draft and the photo.
   final bool resume;
@@ -162,7 +165,7 @@ class _PodPageState extends ConsumerState<PodPage> {
     try {
       final repo = ref.read(shipmentRepositoryProvider);
       final s = byId != null ? await repo.byId(byId) : await _byNumber(awb!);
-      if (s.status != 'OUT_FOR_DELIVERY') {
+      if (s.status != 'OUT_FOR_DELIVERY' && !(widget.afterDelivery && s.status == 'DELIVERED')) {
         throw ApiException(
           ApiErrorKind.validation,
           '${s.number} is ${statusStyle(s.status).label.toLowerCase()}. '
@@ -218,6 +221,7 @@ class _PodPageState extends ConsumerState<PodPage> {
               receiver: _receiver.text,
               remarks: _remarks.text,
               savedAt: DateTime.now(),
+              afterDelivery: widget.afterDelivery,
             ),
           );
         } catch (_) {
@@ -329,6 +333,9 @@ class _PodPageState extends ConsumerState<PodPage> {
     }
   }
 
+  String get _savedText =>
+      widget.afterDelivery ? 'POD uploaded. The office will check it.' : 'Proof of delivery is saved.';
+
   Future<void> _upload() async {
     final s = _shipment;
     if (s == null || _photo == null || _uploading) return;
@@ -358,7 +365,7 @@ class _PodPageState extends ConsumerState<PodPage> {
         _pod = pod;
         _replacing = false;
       });
-      showSubmitSuccess(context, 'Proof of delivery is saved.', title: 'POD uploaded');
+      showSubmitSuccess(context, _savedText, title: 'POD uploaded');
     } on ApiException catch (e) {
       if (!mounted) return;
       if (e.outcomeUnknown) {
@@ -387,7 +394,7 @@ class _PodPageState extends ConsumerState<PodPage> {
             _pod = latest;
             _replacing = false;
           });
-          showSubmitSuccess(context, 'Proof of delivery is saved.', title: 'POD uploaded');
+          showSubmitSuccess(context, _savedText, title: 'POD uploaded');
           return;
         }
       }
@@ -581,6 +588,9 @@ class _PodPageState extends ConsumerState<PodPage> {
 
   /// The next step, always in the same place. When it cannot be taken yet, it says what is missing.
   Widget _finishButton() {
+    if (_podReady && widget.afterDelivery) {
+      return JobButton.deliver(onPressed: () => context.pop(), icon: Icons.check, label: 'Done');
+    }
     if (_podReady) {
       final missing = _needsInstallation && _installed == null;
       return JobButton.deliver(
@@ -740,7 +750,8 @@ class _PodPageState extends ConsumerState<PodPage> {
     // The shipment reply has the COD goods amount but not our freight: that is read only when it is what to collect.
     String? label({num? freight, bool loading = false}) =>
         collectLabel(s.paymentModeId, netAmount: freight, codAmount: s.n('codAmount'), modes: modes, loading: loading);
-    var collect = label();
+    // Already delivered: whatever was due was collected then.
+    var collect = widget.afterDelivery ? null : label();
     if (collect != null &&
         collectAmount(modes.where((m) => m.id == s.paymentModeId).firstOrNull, codAmount: s.n('codAmount')) == null) {
       final freight = ref.watch(_freightProvider(s.id));
@@ -771,11 +782,14 @@ class _PodPageState extends ConsumerState<PodPage> {
       if (podReady)
         _ExistingPod(
           pod: _pod!,
-          onReplace: () => setState(() {
-            _replacing = true;
-            _photo = null;
-            _capture = null;
-          }),
+          // After delivery the server takes a new photo only once the office rejects this one.
+          onReplace: widget.afterDelivery
+              ? null
+              : () => setState(() {
+                  _replacing = true;
+                  _photo = null;
+                  _capture = null;
+                }),
         )
       else ...[
         if (_pod != null && _pod!.usable && !_replacing && !podReady)
@@ -807,7 +821,8 @@ class _PodPageState extends ConsumerState<PodPage> {
           ),
         ],
       ),
-      if (!podReady) _signatureCard(),
+      // Days after delivery the receiver is not there to sign.
+      if (!podReady && !widget.afterDelivery) _signatureCard(),
       if (s.status == 'OUT_FOR_DELIVERY' && _proof != null)
         ProofPhotosSection(
           key: ValueKey(_proof),
@@ -815,7 +830,7 @@ class _PodPageState extends ConsumerState<PodPage> {
           cameraOnly: cameraOnly,
           pick: _picker(PodPhotoTarget.proof),
         ),
-      if (podReady) ...[
+      if (podReady && !widget.afterDelivery) ...[
         const SizedBox(height: 12),
         TextField(
           controller: _remarks,
@@ -843,7 +858,7 @@ class _PodPageState extends ConsumerState<PodPage> {
         ],
       ],
       const SizedBox(height: 8),
-      if (canRecordFailedDelivery(ref))
+      if (canRecordFailedDelivery(ref) && !widget.afterDelivery)
         TextButton.icon(
           onPressed: _delivering || _uploading ? null : _cannotDeliver,
           icon: const Icon(Icons.report_problem_outlined, color: AppColors.danger),
@@ -857,7 +872,7 @@ class _ExistingPod extends StatelessWidget {
   const _ExistingPod({required this.pod, required this.onReplace});
 
   final PodVerification pod;
-  final VoidCallback onReplace;
+  final VoidCallback? onReplace;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -896,7 +911,7 @@ class _ExistingPod extends StatelessWidget {
             const SizedBox(height: 6),
             for (final r in pod.reasons) Text('• $r', style: const TextStyle(fontSize: 12)),
           ],
-          TextButton(onPressed: onReplace, child: const Text('Upload a different photo')),
+          if (onReplace != null) TextButton(onPressed: onReplace, child: const Text('Upload a different photo')),
         ],
       ),
     ),
