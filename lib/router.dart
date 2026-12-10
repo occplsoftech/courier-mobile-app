@@ -171,7 +171,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, state) => ThcPage(manifestId: state.uri.queryParameters['manifestId']),
       ),
       GoRoute(path: '/drs/new', builder: (_, _) => const NewDrsPage()),
-      GoRoute(path: '/drs/self', builder: (_, _) => const MakeMyDrsPage()),
+      GoRoute(
+        path: '/drs/self',
+        builder: (_, state) => MakeMyDrsPage(add: state.uri.queryParameters['add']),
+      ),
       GoRoute(
         path: '/drs/run',
         builder: (_, state) {

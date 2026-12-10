@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:branch_ops/core/network/api_client.dart';
 import 'package:branch_ops/features/drs/data/my_work_repository.dart';
+import 'package:branch_ops/features/drs/presentation/drs_camera.dart';
 import 'package:branch_ops/features/duty/data/duty_location.dart';
 import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
@@ -10,6 +11,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fakes.dart';
+
+WidgetTester tester(WidgetTester t) => t;
 
 void main() {
   group('repository', () {
@@ -156,13 +159,27 @@ void main() {
       };
     }
 
+    late void Function(String code) scanCode;
+
+    Future<void> scan(WidgetTester t, String code) async {
+      scanCode(code);
+      await t.pumpAndSettle();
+    }
+
     Future<ProviderContainer> open(WidgetTester t, {List<String> roles = const ['DELIVERY_OPERATOR']}) async {
       final c = await pumpSignedInApp(
         t,
         server(),
         roles: roles,
         permissions: perms,
-        overrides: [dutyLocationSourceProvider.overrideWithValue(FakeDutyLocation())],
+        overrides: [
+          dutyLocationSourceProvider.overrideWithValue(FakeDutyLocation()),
+          // No real camera in tests: the strip shows a marker and hands its callback to the test.
+          drsCameraProvider.overrideWithValue((onCode) {
+            scanCode = onCode;
+            return const Text('camera on');
+          }),
+        ],
       );
       return c;
     }
@@ -175,6 +192,10 @@ void main() {
     });
 
     Future<void> type(WidgetTester t, String n) async {
+      if (find.byKey(const Key('self-drs-number')).evaluate().isEmpty) {
+        await t.tap(find.text('Type no.'));
+        await t.pumpAndSettle();
+      }
       await t.enterText(find.byKey(const Key('self-drs-number')), n);
       await t.tap(find.text('Add'));
       await t.pumpAndSettle();
@@ -189,7 +210,57 @@ void main() {
       await open(t);
       expect(find.text('Make my DRS'), findsOneWidget);
       await openScreen(t);
-      expect(find.byKey(const Key('self-drs-number')), findsOneWidget);
+      expect(find.text('camera on'), findsOneWidget);
+    });
+
+    testWidgets('opens on the camera with a big counter; typing is one tap away', (t) async {
+      await open(t);
+      await openScreen(t);
+      expect(find.text('camera on'), findsOneWidget);
+      expect(find.byKey(const Key('self-drs-number')), findsNothing, reason: 'the field opens on Type no.');
+      expect(tester(t).widget<Text>(find.byKey(const Key('self-drs-count'))).data, '0');
+      expect(find.text('ready for your DRS'), findsOneWidget);
+      expect(find.text('Type no.'), findsOneWidget);
+      expect(find.text('Take 0 on my DRS'), findsOneWidget);
+    });
+
+    testWidgets('a camera scan adds the shipment, shows what it is and counts it', (t) async {
+      await open(t);
+      await openScreen(t);
+      await scan(t, ' awb1 ');
+      expect(seen.last.queryParameters['number'], 'AWB1');
+      expect(tester(t).widget<Text>(find.byKey(const Key('self-drs-count'))).data, '1');
+      expect(find.text('AWB1 added · Asha'), findsOneWidget);
+      expect(find.text('camera on'), findsOneWidget, reason: 'the camera stays on for the next one');
+      await scan(t, 'AWB1');
+      expect(find.text('Already in the list'), findsOneWidget);
+      await scan(t, 'AWB7');
+      expect(find.text('AWB7: Not at your branch.'), findsOneWidget);
+      expect(tester(t).widget<Text>(find.byKey(const Key('self-drs-count'))).data, '1');
+    });
+
+    testWidgets('Type no. pauses the camera; Add clears the field for the next; Scan brings the camera back', (
+      t,
+    ) async {
+      await open(t);
+      await openScreen(t);
+      await t.tap(find.text('Type no.'));
+      await t.pumpAndSettle();
+      expect(find.text('camera on'), findsNothing);
+      expect(find.text('Camera paused · tap to scan'), findsOneWidget);
+      await type(t, 'AWB1');
+      expect(tester(t).widget<TextField>(find.byKey(const Key('self-drs-number'))).controller!.text, isEmpty);
+      expect(find.byKey(const Key('self-drs-number')), findsOneWidget, reason: 'stays open for the next number');
+      expect(find.textContaining('typed'), findsOneWidget);
+      await t.tap(find.text('Scan'));
+      await t.pumpAndSettle();
+      expect(find.text('camera on'), findsOneWidget);
+      expect(find.byKey(const Key('self-drs-number')), findsNothing);
+      await t.tap(find.text('Type no.'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Camera paused · tap to scan'));
+      await t.pumpAndSettle();
+      expect(find.text('camera on'), findsOneWidget);
     });
 
     testWidgets('typed number shows green row', (t) async {
@@ -199,7 +270,8 @@ void main() {
       expect(seen.last.queryParameters['number'], 'AWB1');
       expect(find.text('AWB1'), findsOneWidget);
       expect(find.text('Booked here'), findsOneWidget);
-      expect(find.textContaining('Asha'), findsOneWidget);
+      expect(find.textContaining('Asha ·'), findsOneWidget, reason: 'the row; the banner says AWB1 added · Asha');
+      expect(find.text('AWB1 added · Asha'), findsOneWidget);
       expect(find.text('Take 1 on my DRS'), findsOneWidget);
     });
 
@@ -207,7 +279,7 @@ void main() {
       await open(t);
       await openScreen(t);
       await type(t, 'AWB7');
-      expect(find.text('Not at your branch.'), findsOneWidget);
+      expect(find.text('Not at your branch. · typed'), findsOneWidget);
       expect(find.text('Take 0 on my DRS'), findsOneWidget);
       await t.tap(find.text('Take 0 on my DRS'));
       await t.pump();
@@ -325,7 +397,7 @@ void main() {
       await t.tap(find.text('OK'));
       await t.pumpAndSettle();
       expect(find.text('AWB2'), findsOneWidget);
-      expect(find.text('Already on another DRS.'), findsOneWidget);
+      expect(find.text('Already on another DRS. · typed'), findsOneWidget);
       expect(find.text('Take 0 on my DRS'), findsOneWidget);
     });
   });

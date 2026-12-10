@@ -1,21 +1,27 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/format.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/scanner_page.dart';
 import '../../../core/widgets/ui.dart';
 import '../data/my_deliveries.dart';
 import '../data/my_work_repository.dart';
+import 'drs_camera.dart';
 
 /// Make my DRS: the delivery boy scans or types shipment numbers of his branch and puts them on a new DRS in his
 /// own name. The server checks every number (green / red with a reason) and again when he confirms.
+///
+/// The camera strip is on from the start; Type no. pauses it and opens the number field, Scan brings it back.
 class MakeMyDrsPage extends ConsumerStatefulWidget {
-  const MakeMyDrsPage({super.key});
+  const MakeMyDrsPage({super.key, this.add});
+
+  /// A shipment number to put in the list on opening (from the Scan button).
+  final String? add;
 
   @override
   ConsumerState<MakeMyDrsPage> createState() => _MakeMyDrsPageState();
@@ -23,21 +29,41 @@ class MakeMyDrsPage extends ConsumerStatefulWidget {
 
 /// One scanned or typed number: [check] is null while the server is asked.
 class _Row {
-  _Row(this.number);
+  _Row(this.number, {this.typed = false});
 
   final String number;
+  final bool typed;
   SelfDrsCheck? check;
 }
 
 class _MakeMyDrsPageState extends ConsumerState<MakeMyDrsPage> {
   final _field = TextEditingController();
+  final _focus = FocusNode();
   final _rows = <String, _Row>{};
   bool _sending = false;
+
+  /// The number field is open and the camera paused.
+  bool _typing = false;
+
+  /// What the last scan or typed number did, shown under the counter.
+  ({String text, bool ok})? _note;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.add case final n?) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _add(n) : null);
+  }
 
   @override
   void dispose() {
     _field.dispose();
+    _focus.dispose();
     super.dispose();
+  }
+
+  void _tell(String text, {required bool ok}) {
+    ok ? HapticFeedback.mediumImpact() : HapticFeedback.vibrate();
+    setState(() => _note = (text: text, ok: ok));
   }
 
   static String _norm(String raw) => raw.trim().toUpperCase();
@@ -52,14 +78,14 @@ class _MakeMyDrsPageState extends ConsumerState<MakeMyDrsPage> {
     ..showSnackBar(SnackBar(content: Text(text)));
 
   /// Adds [raw] and asks the server about it. False when it was already in the list.
-  bool _add(String raw) {
+  bool _add(String raw, {bool typed = false}) {
     final n = _norm(raw);
     if (n.isEmpty) return true;
     if (_rows.containsKey(n)) {
-      _say('Already in the list');
+      _tell('Already in the list', ok: false);
       return false;
     }
-    final row = _Row(n);
+    final row = _Row(n, typed: typed);
     setState(() => _rows[n] = row);
     unawaited(_check(row));
     return true;
@@ -77,29 +103,35 @@ class _MakeMyDrsPageState extends ConsumerState<MakeMyDrsPage> {
     final id = c.shipmentId;
     if (id != null && _rows.values.any((r) => r != row && r.check?.shipmentId == id)) {
       setState(() => _rows.remove(row.number));
-      _say('Already in the list');
+      _tell('Already in the list', ok: false);
       return;
     }
     setState(() => row.check = c);
+    if (c.mine) {
+      _tell('${c.number}: already on your DRS', ok: true);
+    } else if (c.ok) {
+      _tell([c.number, 'added', if (c.receiverName case final name?) '· $name'].join(' '), ok: true);
+    } else {
+      _tell('${c.number}: ${c.reason ?? 'Cannot be taken.'}', ok: false);
+    }
   }
 
   _Row? _byId(String id) => _rows.values.where((r) => r.check?.shipmentId == id).firstOrNull;
 
-  Future<void> _scan() => ScannerPage.scanMany(
-    context,
-    title: 'Make my DRS',
-    onCode: (code) {
-      final n = _norm(code);
-      if (_rows.containsKey(n)) return const ScanFeedback('Already in the list');
-      _add(n);
-      return ScanFeedback('$n added', ok: true);
-    },
-  );
+  void _typed() {
+    if (_add(_field.text, typed: true)) _field.clear();
+    _focus.requestFocus();
+  }
+
+  void _setTyping(bool typing) {
+    setState(() => _typing = typing);
+    if (!typing) _focus.unfocus();
+  }
 
   Future<void> _take() async {
     final ok = _ok;
     if (ok.isEmpty) {
-      _say('Scan a shipment first');
+      _tell('Scan a shipment first', ok: false);
       return;
     }
     final go = await showModalBottomSheet<bool>(
@@ -222,58 +254,163 @@ class _MakeMyDrsPageState extends ConsumerState<MakeMyDrsPage> {
   Widget build(BuildContext context) {
     final rows = _rows.values.toList().reversed.toList();
     final n = _ok.length;
+    final note = _note;
     return Scaffold(
       appBar: AppBar(flexibleSpace: const AppBarGradient(), title: const Text('Make my DRS')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      body: Column(
         children: [
-          SectionCard(
-            title: 'Scan or type shipment numbers',
-            icon: Icons.qr_code_scanner,
-            children: [
-              JobButton.scan(label: 'Scan with camera', icon: Icons.qr_code_scanner, onPressed: _scan),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      key: const Key('self-drs-number'),
-                      controller: _field,
-                      textCapitalization: TextCapitalization.characters,
-                      decoration: const InputDecoration(hintText: 'Type number'),
-                      onSubmitted: (v) {
-                        if (_add(v)) _field.clear();
-                      },
-                    ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: AnimatedSize(
+                duration: const Duration(milliseconds: 200),
+                child: _typing
+                    ? Material(
+                        color: Colors.black87,
+                        child: InkWell(
+                          onTap: () => _setTyping(false),
+                          child: const SizedBox(
+                            height: 44,
+                            width: double.infinity,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.pause_circle_outline, color: Colors.white, size: 18),
+                                SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    'Camera paused · tap to scan',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: Colors.white, fontSize: 13),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                    : SizedBox(
+                        height: 130,
+                        width: double.infinity,
+                        child: ColoredBox(color: Colors.black, child: ref.watch(drsCameraProvider)(_add)),
+                      ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              children: [
+                Text(
+                  '$n',
+                  key: const Key('self-drs-count'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w700, height: 1.1),
+                ),
+                const Text(
+                  'ready for your DRS',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppColors.textSecondary),
+                ),
+                const SizedBox(height: 10),
+                if (note != null) _NoteBanner(text: note.text, ok: note.ok),
+                if (_typing) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          key: const Key('self-drs-number'),
+                          controller: _field,
+                          focusNode: _focus,
+                          autofocus: true,
+                          textCapitalization: TextCapitalization.characters,
+                          textInputAction: TextInputAction.done,
+                          decoration: const InputDecoration(labelText: 'Shipment no.'),
+                          onSubmitted: (_) => _typed(),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 88,
+                        child: FilledButton(onPressed: _typed, child: const Text('Add')),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    width: 88,
-                    child: FilledButton(
-                      onPressed: () {
-                        if (_add(_field.text)) _field.clear();
-                      },
-                      child: const Text('Add'),
+                  const Padding(
+                    padding: EdgeInsets.only(top: 4, bottom: 8),
+                    child: Text(
+                      'Enter adds too. Keep typing the next one.',
+                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                     ),
                   ),
                 ],
-              ),
-            ],
-          ),
-          if (rows.isNotEmpty) GroupHeading('Scanned (${rows.length})'),
-          for (final r in rows)
-            Dismissible(
-              key: ValueKey(r.number),
-              onDismissed: (_) => setState(() => _rows.remove(r.number)),
-              child: _RowTile(row: r),
+                if (rows.isNotEmpty) GroupHeading('Scanned (${rows.length})'),
+                for (final r in rows)
+                  Dismissible(
+                    key: ValueKey(r.number),
+                    onDismissed: (_) => setState(() => _rows.remove(r.number)),
+                    child: _RowTile(row: r),
+                  ),
+              ],
             ),
+          ),
         ],
       ),
       bottomNavigationBar: BottomAction(
-        child: FilledButton(
-          onPressed: _sending ? null : _take,
-          child: Text(_sending ? 'Sending…' : 'Take $n on my DRS'),
+        child: Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => _setTyping(!_typing),
+                icon: Icon(_typing ? Icons.qr_code_scanner : Icons.keyboard_outlined),
+                label: Text(_typing ? 'Scan' : 'Type no.'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 2,
+              child: FilledButton(
+                onPressed: _sending ? null : _take,
+                child: Text(_sending ? 'Sending…' : 'Take $n on my DRS'),
+              ),
+            ),
+          ],
         ),
+      ),
+    );
+  }
+}
+
+/// The result of the last scan or typed number: green when taken, red with the reason when not.
+class _NoteBanner extends StatelessWidget {
+  const _NoteBanner({required this.text, required this.ok});
+
+  final String text;
+  final bool ok;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = ok ? AppColors.green : AppColors.danger;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        children: [
+          Icon(ok ? Icons.check_circle : Icons.error_outline, color: color, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(color: color, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -309,7 +446,7 @@ class _RowTile extends StatelessWidget {
       child: ListTile(
         leading: Icon(c == null ? Icons.hourglass_top : (good ? Icons.check_circle : Icons.cancel), color: color),
         title: Text(c?.number ?? row.number, style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text(detail),
+        subtitle: Text(row.typed ? '$detail · typed' : detail),
         trailing: c != null && c.ok
             ? TintPill(c.kind == 'IN_SCANNED' ? 'In-scanned here' : 'Booked here', color: AppColors.green)
             : null,
