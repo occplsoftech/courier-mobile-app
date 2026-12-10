@@ -167,13 +167,13 @@ void main() {
       expect(find.text('All photos uploaded'), findsOneWidget);
     });
 
-    testWidgets('Delivery Operator is told to ask the office, no upload button', (t) async {
+    testWidgets('Delivery Operator gets the upload buttons too', (t) async {
       await open(t, roles: const ['DELIVERY_OPERATOR']);
       await t.tap(find.byKey(const Key('tab-pod')));
       await t.pumpAndSettle();
-      expect(find.text('Upload again'), findsNothing);
-      expect(find.text('Upload POD'), findsNothing);
-      expect(find.text('Ask the office to upload'), findsNWidgets(2));
+      expect(find.text('Upload again'), findsOneWidget);
+      expect(find.text('Upload POD'), findsOneWidget);
+      expect(find.text('Ask the office to upload'), findsNothing);
     });
   });
 }
