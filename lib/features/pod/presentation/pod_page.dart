@@ -28,6 +28,7 @@ import '../../auth/application/auth_controller.dart';
 import '../data/pod_capture.dart';
 import '../data/pod_draft.dart';
 import '../data/pod_stamp.dart';
+import 'pod_photo_crop.dart';
 import 'proof_photos_section.dart';
 
 /// Freight to collect for a shipment (net amount of its charges).
@@ -202,13 +203,14 @@ class _PodPageState extends ConsumerState<PodPage> {
     }
   }
 
-  /// The picker, wrapped so that the page's state is saved while the camera is open (Android may close the app).
-  /// Read before any await.
+  /// The picker, wrapped so that the page's state is saved while the camera is open (Android may close the app),
+  /// then the crop page: the photo can be cut down before the location stamp is burned in. Read before any await.
   Future<Uint8List?> Function(ImageSource) _picker(PodPhotoTarget target) {
     final pick = ref.read(podImagePickerProvider);
     final drafts = ref.read(podDraftStoreProvider);
+    final crop = ref.read(podPhotoCropperProvider);
     final userId = ref.read(sessionProvider)?.userId;
-    return (source) async {
+    Future<Uint8List?> pickOnce(ImageSource source) async {
       final s = _shipment;
       if (s != null && userId != null) {
         try {
@@ -239,6 +241,21 @@ class _PodPageState extends ConsumerState<PodPage> {
         );
       } finally {
         unawaited(drafts.clear().catchError((_) {}));
+      }
+    }
+
+    return (source) async {
+      while (true) {
+        final photo = await pickOnce(source);
+        if (photo == null || !mounted) return null;
+        switch (await crop(context, photo, camera: source == ImageSource.camera)) {
+          case PodCropUse(:final photo):
+            return photo;
+          case PodCropRetake():
+            if (!mounted) return null;
+          case null:
+            return null;
+        }
       }
     };
   }
