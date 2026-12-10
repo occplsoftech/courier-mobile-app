@@ -35,8 +35,10 @@ class Session {
   /// not staffed at a branch and cannot use this app.
   String? get operatingBranchId => branchId ?? hubId;
 
-  /// A delivery person sees only their own runs and THCs.
-  bool get isDeliveryPerson => roles.contains('DELIVERY_PERSON');
+  /// A delivery person (delivery boy) sees only their own runs and THCs.
+  /// Companies give their delivery boys Delivery Person or Delivery Operator,
+  /// so both get the delivery boy's app.
+  bool get isDeliveryPerson => roles.contains('DELIVERY_PERSON') || roles.contains('DELIVERY_OPERATOR');
 
   bool can(String permission) => permissions.contains(permission);
 
