@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../petty_cash/application/petty_cash_state.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/auth/permissions.dart';
 import '../../../core/theme/app_theme.dart';
@@ -104,6 +105,9 @@ class _Body extends ConsumerWidget {
     // Tabs are switched to; everything else opens over them.
     void tab(String route) => context.go(route);
     void open(String route) => context.push(route);
+    final cashActions =
+        ref.watch(pettyCashAccessProvider) &&
+        (session?.roles.any(const {'BRANCH_MANAGER', 'BRANCH_OPERATOR'}.contains) ?? false);
     QuickActionTile job(String label, IconData icon, Color color, VoidCallback onTap) =>
         QuickActionTile(label: label, icon: icon, color: color, onTap: onTap);
 
@@ -120,6 +124,11 @@ class _Body extends ConsumerWidget {
         job('Delivery run', Icons.delivery_dining_outlined, AppColors.orange, () => open('/drs/new')),
       if (can(Permissions.deliveryUpload))
         job('Upload POD', Icons.photo_camera_outlined, AppColors.green, () => open('/pod')),
+      // Branch staff hand over the cash they hold, or record an expense from it (web dashboard, Petty Cash).
+      if (cashActions) ...[
+        job('Cash handover', Icons.payments_outlined, AppColors.pink, () => open('/petty-cash/handover')),
+        job('Add expense', Icons.receipt_long_outlined, AppColors.amber, () => open('/petty-cash/expense')),
+      ],
     ];
 
     final next = <NextStepCard>[];
