@@ -96,7 +96,7 @@ void main() {
         'codAmount': 250,
         'reason': taken ? 'Already on your DRS.' : null,
       },
-      'AWB2' => {
+      'AWB2' || 'S-2' => {
         'ok': true,
         'shipmentId': 's-2',
         'trackingNumber': 'AWB2',
@@ -119,7 +119,7 @@ void main() {
           return (
             status: 200,
             body: ok({
-              'drsNumber': 'DRS-9',
+              'drsNumber': ids.contains('s-1') ? 'DRS-9' : null,
               'rows': [
                 for (final id in ids)
                   {
@@ -280,6 +280,30 @@ void main() {
       unawaited(c.read(routerProvider).push('/drs/self'));
       await t.pumpAndSettle();
       expect(c.read(routerProvider).state.matchedLocation, isNot('/drs/self'));
+    });
+
+    testWidgets('same shipment by two numbers is one row', (t) async {
+      await open(t);
+      await openScreen(t);
+      await type(t, 'AWB2');
+      await type(t, 'S-2');
+      expect(find.text('Already in the list'), findsOneWidget);
+      expect(find.text('Take 1 on my DRS'), findsOneWidget);
+    });
+
+    testWidgets('failed row typed by shipment number stays red', (t) async {
+      await open(t);
+      await openScreen(t);
+      await type(t, 'S-2');
+      await t.tap(find.text('Take 1 on my DRS'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Confirm and go'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('OK'));
+      await t.pumpAndSettle();
+      expect(find.text('AWB2'), findsOneWidget);
+      expect(find.text('Already on another DRS.'), findsOneWidget);
+      expect(find.text('Take 0 on my DRS'), findsOneWidget);
     });
   });
 }

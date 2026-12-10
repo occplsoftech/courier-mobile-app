@@ -72,8 +72,17 @@ class _MakeMyDrsPageState extends ConsumerState<MakeMyDrsPage> {
       c = SelfDrsCheck(ok: false, number: row.number, reason: e.message);
     }
     if (!mounted || _rows[row.number] != row) return;
+    // The same shipment by its other number (tracking vs shipment number): keep one row.
+    final id = c.shipmentId;
+    if (id != null && _rows.values.any((r) => r != row && r.check?.shipmentId == id)) {
+      setState(() => _rows.remove(row.number));
+      _say('Already in the list');
+      return;
+    }
     setState(() => row.check = c);
   }
+
+  _Row? _byId(String id) => _rows.values.where((r) => r.check?.shipmentId == id).firstOrNull;
 
   Future<void> _scan() => ScannerPage.scanMany(
     context,
@@ -117,11 +126,21 @@ class _MakeMyDrsPageState extends ConsumerState<MakeMyDrsPage> {
         final again = await Future.wait(ok.map((r) => repo.checkSelfDrs(r.number).catchError((_) => r.check!)));
         if (!mounted) return;
         if (again.every((c) => c.mine)) return await _openRun(null);
+        final went = again.where((c) => c.mine).length;
         setState(() {
-          for (final c in again) {
-            _rows[_norm(c.number)]?.check = c;
+          for (var i = 0; i < ok.length; i++) {
+            if (again[i].mine) {
+              _rows.remove(ok[i].number);
+            } else {
+              ok[i].check = again[i];
+            }
           }
         });
+        if (went > 0) {
+          ref.invalidate(myRunsProvider);
+          _say('$went went out on your DRS. ${e.message}');
+          return;
+        }
       }
       _say(e.message);
     } finally {
@@ -166,7 +185,18 @@ class _MakeMyDrsPageState extends ConsumerState<MakeMyDrsPage> {
     );
     if (!mounted) return;
     if (open == true) return _openRun(drsNumber);
-    setState(() => _rows.removeWhere((_, r) => failed.every((f) => f.number != r.number) && (r.check?.ok ?? false)));
+    if (drsNumber != null) ref.invalidate(myRunsProvider);
+    setState(() {
+      // Sent rows that went leave the list; the ones that did not turn red with their reason.
+      final failedIds = {for (final f in failed) f.shipmentId};
+      _rows.removeWhere((_, r) => (r.check?.ok ?? false) && !failedIds.contains(r.check!.shipmentId));
+      for (final f in failed) {
+        final row = _byId(f.shipmentId);
+        if (row != null) {
+          row.check = SelfDrsCheck(ok: false, number: row.check!.number, reason: f.reason ?? 'Not taken.');
+        }
+      }
+    });
   }
 
   /// Refreshes My Work and opens the new run ([drsNumber] null after a lost answer: back to My Work).
@@ -272,7 +302,7 @@ class _RowTile extends StatelessWidget {
       ),
       child: ListTile(
         leading: Icon(c == null ? Icons.hourglass_top : (good ? Icons.check_circle : Icons.cancel), color: color),
-        title: Text(row.number, style: const TextStyle(fontWeight: FontWeight.w600)),
+        title: Text(c?.number ?? row.number, style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text(detail),
         trailing: c != null && c.ok
             ? TintPill(c.kind == 'IN_SCANNED' ? 'In-scanned here' : 'Booked here', color: AppColors.green)
