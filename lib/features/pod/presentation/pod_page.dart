@@ -899,10 +899,11 @@ class _ExistingPod extends StatelessWidget {
             const SizedBox(height: 8),
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
+              // The whole photo: the location stamp lies along its bottom edge.
               child: Image.network(
                 pod.photoUrl!,
-                height: 160,
-                fit: BoxFit.cover,
+                height: 320,
+                fit: BoxFit.contain,
                 errorBuilder: (_, _, _) => const Text('Photo stored on server.'),
               ),
             ),
