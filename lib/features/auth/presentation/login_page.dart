@@ -20,8 +20,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   final _company = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _newPassword = TextEditingController();
+  final _confirm = TextEditingController();
   bool _hidePassword = true;
   String? _error;
+
+  /// The server asked for a new password: a first sign-in on one someone else gave.
+  bool _firstSignIn = false;
 
   @override
   void initState() {
@@ -36,6 +41,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     _company.dispose();
     _email.dispose();
     _password.dispose();
+    _newPassword.dispose();
+    _confirm.dispose();
     super.dispose();
   }
 
@@ -46,9 +53,22 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     try {
       await ref
           .read(authControllerProvider.notifier)
-          .login(companyCode: _company.text, emailOrMobile: _email.text, password: _password.text);
+          .login(
+            companyCode: _company.text,
+            emailOrMobile: _email.text,
+            password: _password.text,
+            newPassword: _firstSignIn ? _newPassword.text : null,
+          );
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (!mounted) return;
+      setState(() {
+        if (e.errorCode == 'PASSWORD_CHANGE_REQUIRED') {
+          _firstSignIn = true;
+          _error = null;
+        } else {
+          _error = e.message;
+        }
+      });
     }
   }
 
@@ -120,7 +140,15 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                       text: 'Your session has expired. Please sign in again.',
                                     ),
                                   if (_error != null)
-                                    _Banner(icon: Icons.error_outline, color: AppColors.danger, text: _error!),
+                                    _Banner(icon: Icons.error_outline, color: AppColors.danger, text: _error!)
+                                  else if (_firstSignIn)
+                                    const _Banner(
+                                      icon: Icons.key_outlined,
+                                      color: AppColors.info,
+                                      text:
+                                          'First sign-in: choose your own password below. '
+                                          'You will use it from now on.',
+                                    ),
                                   TextFormField(
                                     controller: _company,
                                     textCapitalization: TextCapitalization.characters,
@@ -167,8 +195,40 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                     ),
                                     validator: (v) => (v == null || v.isEmpty) ? 'Enter your password' : null,
                                   ),
+                                  if (_firstSignIn) ...[
+                                    const SizedBox(height: 14),
+                                    TextFormField(
+                                      controller: _newPassword,
+                                      obscureText: _hidePassword,
+                                      textInputAction: TextInputAction.next,
+                                      autofillHints: const [AutofillHints.newPassword],
+                                      decoration: const InputDecoration(
+                                        labelText: 'New password',
+                                        helperText: 'At least 10 characters, with letters and digits',
+                                        prefixIcon: Icon(Icons.lock_reset),
+                                      ),
+                                      validator: (v) => newPasswordProblem(v ?? '', given: _password.text),
+                                    ),
+                                    const SizedBox(height: 14),
+                                    TextFormField(
+                                      controller: _confirm,
+                                      obscureText: _hidePassword,
+                                      textInputAction: TextInputAction.done,
+                                      autofillHints: const [AutofillHints.newPassword],
+                                      onFieldSubmitted: (_) => _submit(),
+                                      decoration: const InputDecoration(
+                                        labelText: 'Confirm new password',
+                                        prefixIcon: Icon(Icons.lock_reset),
+                                      ),
+                                      validator: (v) =>
+                                          v == _newPassword.text ? null : 'The two passwords do not match',
+                                    ),
+                                  ],
                                   const SizedBox(height: 24),
-                                  SubmitButton(label: 'Sign in', onPressed: _submit),
+                                  SubmitButton(
+                                    label: _firstSignIn ? 'Set password and sign in' : 'Sign in',
+                                    onPressed: _submit,
+                                  ),
                                 ],
                               ),
                             ),
@@ -185,6 +245,17 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       ),
     );
   }
+}
+
+/// The server's rules for a new password (app.auth.password), checked here first so a slow line is not used for a
+/// refusal. The server still checks them, and also refuses common passwords and ones made from the email address.
+String? newPasswordProblem(String password, {required String given}) {
+  if (password.length < 10) return 'At least 10 characters';
+  if (password.length > 72) return 'At most 72 characters';
+  if (!password.contains(RegExp('[A-Za-z]'))) return 'Add at least one letter';
+  if (!password.contains(RegExp('[0-9]'))) return 'Add at least one digit';
+  if (password == given) return 'Choose a password different from the one you were given';
+  return null;
 }
 
 class _Banner extends StatelessWidget {

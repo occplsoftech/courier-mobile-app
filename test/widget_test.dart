@@ -57,6 +57,72 @@ void main() {
     expect(find.text('Invalid email or password'), findsOneWidget);
   });
 
+  group('first sign-in on a given password', () {
+    Future<List<Map<String, dynamic>>> firstSignIn(WidgetTester tester) async {
+      final bodies = <Map<String, dynamic>>[];
+      await tester.pumpWidget(
+        app(
+          FakeAdapter((r) async {
+            if (r.path != '/api/v1/auth/login') return (status: 200, body: ok(<String, dynamic>{}));
+            final body = Map<String, dynamic>.from(r.data as Map);
+            bodies.add(body);
+            if (body['newPassword'] == null) {
+              return (
+                status: 403,
+                body: errorBody(
+                  'This is your first sign-in: set a new password to continue.',
+                  code: 'PASSWORD_CHANGE_REQUIRED',
+                ),
+              );
+            }
+            return (status: 200, body: ok(loginJson()));
+          }),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextFormField, 'Company code'), 'OCCPL');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Email or mobile number'), 'rider@b.test');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Password'), 'Given@123');
+      await tester.ensureVisible(find.text('Sign in'));
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
+      return bodies;
+    }
+
+    Future<void> setNew(WidgetTester tester, String password, String again) async {
+      await tester.enterText(find.widgetWithText(TextFormField, 'New password'), password);
+      await tester.enterText(find.widgetWithText(TextFormField, 'Confirm new password'), again);
+      await tester.ensureVisible(find.text('Set password and sign in'));
+      await tester.tap(find.text('Set password and sign in'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('asks for a new password and signs in with it', (tester) async {
+      final bodies = await firstSignIn(tester);
+      expect(find.textContaining('First sign-in'), findsOneWidget);
+
+      await setNew(tester, 'Rider2026safe', 'Rider2026safe');
+
+      expect(bodies, hasLength(2));
+      expect(bodies.last['password'], 'Given@123');
+      expect(bodies.last['newPassword'], 'Rider2026safe');
+      expect(find.text('Sign in with your branch account'), findsNothing, reason: 'signed in');
+    });
+
+    testWidgets('checks the new password before sending it', (tester) async {
+      final bodies = await firstSignIn(tester);
+
+      await setNew(tester, 'Rider2026', 'Rider2026');
+      expect(find.text('At least 10 characters'), findsOneWidget);
+      await setNew(tester, 'ridersafepassword', 'ridersafepassword');
+      expect(find.text('Add at least one digit'), findsOneWidget);
+      await setNew(tester, 'Rider2026safe', 'Rider2026safx');
+      expect(find.text('The two passwords do not match'), findsOneWidget);
+
+      expect(bodies, hasLength(1), reason: 'nothing sent until the new password is acceptable');
+    });
+  });
+
   testWidgets('saved session lands on the dashboard with permitted actions only', (tester) async {
     final store = MemoryStore()..values['refresh'] = 'saved';
     final adapter = FakeAdapter((r) async {

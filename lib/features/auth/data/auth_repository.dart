@@ -18,6 +18,7 @@ class AuthRepository {
     required String emailOrMobile,
     required String password,
     required String deviceId,
+    String? newPassword,
   }) => _api.post(
     '/api/v1/auth/login',
     body: {
@@ -27,6 +28,8 @@ class AuthRepository {
       'rememberMe': true,
       'deviceId': deviceId,
       'deviceName': 'Courier Pro (Android)',
+      // Only at a first sign-in on a password someone else gave: the server sets this one in its place.
+      'newPassword': ?newPassword,
     },
     parse: (d) => Session.fromLoginResponse(d! as Map<String, dynamic>),
   );
