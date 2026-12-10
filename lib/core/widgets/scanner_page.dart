@@ -21,9 +21,12 @@ class ScanFeedback {
 /// The value is only an AWB candidate: callers look it up on the server and
 /// check eligibility before using it.
 class ScannerPage extends StatefulWidget {
-  const ScannerPage({super.key, this.title = 'Scan shipment', this.onCode});
+  const ScannerPage({super.key, this.title = 'Scan shipment', this.onCode, this.typing = false});
 
   final String title;
+
+  /// Offers "Type no." for a label that will not scan: the typed number comes back like a scanned one.
+  final bool typing;
 
   /// Set for continuous scanning: called per code, the camera stays open.
   final ScanFeedback Function(String code)? onCode;
@@ -39,9 +42,13 @@ class ScannerPage extends StatefulWidget {
     ),
   );
 
-  static Future<String?> scan(BuildContext context, {String title = 'Scan shipment'}) =>
-      Navigator.of(context)
-          .push<String>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => ScannerPage(title: title)));
+  static Future<String?> scan(BuildContext context, {String title = 'Scan shipment', bool typing = false}) =>
+      Navigator.of(context).push<String>(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => ScannerPage(title: title, typing: typing),
+        ),
+      );
 
   @override
   State<ScannerPage> createState() => _ScannerPageState();
@@ -56,6 +63,13 @@ class _ScannerPageState extends State<ScannerPage> {
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  Future<void> _type() async {
+    final typed = await askShipmentNo(context);
+    if (typed == null || _done || !mounted) return;
+    _done = true;
+    Navigator.of(context).pop(typed);
   }
 
   void _onDetect(BarcodeCapture capture) {
@@ -82,7 +96,15 @@ class _ScannerPageState extends State<ScannerPage> {
     appBar: AppBar(
       flexibleSpace: const AppBarGradient(),
       title: Text(widget.title),
-      actions: [IconButton(tooltip: 'Torch', icon: const Icon(Icons.flash_on), onPressed: _controller.toggleTorch)],
+      actions: [
+        if (widget.typing)
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: Colors.white),
+            onPressed: _type,
+            child: const Text('Type no.'),
+          ),
+        IconButton(tooltip: 'Torch', icon: const Icon(Icons.flash_on), onPressed: _controller.toggleTorch),
+      ],
     ),
     body: Stack(
       children: [
@@ -143,4 +165,32 @@ class _ScannerPageState extends State<ScannerPage> {
       ],
     ),
   );
+}
+
+/// Asks for a shipment no. by keyboard; null when cancelled or left empty.
+Future<String?> askShipmentNo(BuildContext context) async {
+  final field = TextEditingController();
+  final typed = await showDialog<String>(
+    context: context,
+    builder: (context) {
+      void done() => Navigator.pop(context, field.text.trim());
+      return AlertDialog(
+        title: const Text('Type shipment no.'),
+        content: TextField(
+          key: const Key('typed-shipment-no'),
+          controller: field,
+          autofocus: true,
+          textCapitalization: TextCapitalization.characters,
+          textInputAction: TextInputAction.search,
+          onSubmitted: (_) => done(),
+          decoration: const InputDecoration(labelText: 'Shipment no.'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: done, child: const Text('Find')),
+        ],
+      );
+    },
+  );
+  return (typed == null || typed.isEmpty) ? null : typed;
 }

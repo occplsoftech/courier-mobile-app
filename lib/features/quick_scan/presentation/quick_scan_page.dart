@@ -39,9 +39,12 @@ enum QuickScanMode {
 /// its shipment and counts that package; every package must be scanned, otherwise the
 /// operator confirms a short shipment and can add a note.
 class QuickScanPage extends ConsumerStatefulWidget {
-  const QuickScanPage({super.key, required this.mode});
+  const QuickScanPage({super.key, required this.mode, this.initialCode});
 
   final QuickScanMode mode;
+
+  /// Scanned from the bottom-bar Scan: opened on start.
+  final String? initialCode;
 
   @override
   ConsumerState<QuickScanPage> createState() => _QuickScanPageState();
@@ -64,6 +67,14 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
 
   QuickScanMode get _mode => widget.mode;
   String? get _branchId => ref.read(sessionProvider)?.operatingBranchId;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialCode case final code?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _open(code) : null);
+    }
+  }
 
   @override
   void dispose() {

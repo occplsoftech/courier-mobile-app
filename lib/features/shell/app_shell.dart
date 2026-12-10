@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 import 'app_drawer.dart';
 import 'branch_header.dart';
 import 'scan_menu.dart';
-import 'smart_scan.dart';
 import '../auth/application/auth_controller.dart';
 import '../vendor/data/vendor_repository.dart';
 import '../../core/theme/app_theme.dart';
@@ -41,20 +40,31 @@ class _AppShellState extends ConsumerState<AppShell> {
     final selected = tabs.indexOf(shell.currentIndex);
     final destinations = [
       (Icons.home_outlined, Icons.home, 'Home'),
-      (Icons.inventory_2_outlined, Icons.inventory_2, 'Bookings'),
-      if (vendor)
-        (Icons.local_shipping_outlined, Icons.local_shipping, 'Pickups')
-      else
-        (Icons.list_alt_outlined, Icons.list_alt, 'Manifests'),
-      (Icons.delivery_dining_outlined, Icons.delivery_dining, 'Delivery'),
+      if (deliveryPerson)
+        // Opens the side menu: a third place keeps the round Scan button over its own label.
+        (Icons.menu, Icons.menu, 'Menu')
+      else ...[
+        (Icons.inventory_2_outlined, Icons.inventory_2, 'Bookings'),
+        if (vendor)
+          (Icons.local_shipping_outlined, Icons.local_shipping, 'Pickups')
+        else
+          (Icons.list_alt_outlined, Icons.list_alt, 'Manifests'),
+        (Icons.delivery_dining_outlined, Icons.delivery_dining, 'Delivery'),
+      ],
     ];
-    final canScan = !deliveryPerson && ref.watch(scanChoicesProvider).isNotEmpty;
+    final canScan = ref.watch(scanChoicesProvider).isNotEmpty;
+    // Scan sits in the middle of the bar.
+    final scanAt = deliveryPerson ? 1 : 2;
     void go(int i) {
-      if (canScan && i == 2) {
+      if (canScan && i == scanAt) {
         openScan(context, ref);
         return;
       }
-      final tab = tabs[canScan && i > 2 ? i - 1 : i];
+      if (deliveryPerson) {
+        if (i > scanAt) _scaffold.currentState?.openDrawer();
+        return;
+      }
+      final tab = tabs[canScan && i > scanAt ? i - 1 : i];
       shell.goBranch(tab, initialLocation: tab == shell.currentIndex);
     }
 
@@ -62,11 +72,17 @@ class _AppShellState extends ConsumerState<AppShell> {
     final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     final bar = [
       for (final (icon, selectedIcon, label) in destinations)
-        NavigationDestination(icon: Icon(icon), selectedIcon: Icon(selectedIcon), label: label),
+        NavigationDestination(
+          icon: Icon(icon),
+          selectedIcon: Icon(selectedIcon),
+          label: label,
+          // The header's menu button already has the "Menu" tooltip.
+          tooltip: deliveryPerson && label == 'Menu' ? '' : null,
+        ),
     ];
     if (canScan) {
       // The round button sits over this place; it shows the label and takes taps beside the button.
-      bar.insert(2, const NavigationDestination(icon: SizedBox(height: 24), label: 'Scan', tooltip: ''));
+      bar.insert(scanAt, const NavigationDestination(icon: SizedBox(height: 24), label: 'Scan', tooltip: ''));
     }
     // Android hands Back to the app only when a route asks for it, and an open drawer alone does not: without this,
     // Back with the menu open leaves the app.
@@ -82,20 +98,11 @@ class _AppShellState extends ConsumerState<AppShell> {
         drawer: const AppDrawer(),
         drawerScrimColor: AppColors.scrim,
         body: shell,
-        // A delivery person has no bar: his Scan button floats, and shows what he can do with the scanned shipment.
-        floatingActionButtonLocation: deliveryPerson
-            ? FloatingActionButtonLocation.centerFloat
-            : FloatingActionButtonLocation.centerDocked,
-        floatingActionButton: typing
-            ? null
-            : deliveryPerson
-            ? _ScanButton(onPressed: () => openSmartScan(context, ref))
-            : canScan
-            ? _ScanButton(onPressed: () => openScan(context, ref))
-            : null,
-        // Bottom bar on every screen size, tablets included.
-        // A delivery person's shell shows Home only: nothing to switch to, so no bar.
-        bottomNavigationBar: deliveryPerson
+        floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+        floatingActionButton: !canScan || typing ? null : _ScanButton(onPressed: () => openScan(context, ref)),
+        // Bottom bar on every screen size, tablets included. A delivery person's bar is Home, Scan and the
+        // side menu; without Scan he has no bar.
+        bottomNavigationBar: deliveryPerson && !canScan
             ? null
             : MediaQuery.withClampedTextScaling(
                 // Five places on a small phone: larger labels would break inside a word.
@@ -104,7 +111,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                   // A screen outside the bar (e.g. Manifests opened from a link) leaves no tab lit.
                   selectedIndex: selected < 0
                       ? 0
-                      : canScan && selected > 1
+                      : canScan && selected >= scanAt
                       ? selected + 1
                       : selected,
                   indicatorColor: selected < 0 ? Colors.transparent : null,

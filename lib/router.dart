@@ -170,7 +170,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/thc',
         builder: (_, state) => ThcPage(manifestId: state.uri.queryParameters['manifestId']),
       ),
-      GoRoute(path: '/drs/new', builder: (_, _) => const NewDrsPage()),
+      GoRoute(
+        path: '/drs/new',
+        builder: (_, state) => NewDrsPage(initialAwb: state.uri.queryParameters['awb']),
+      ),
       GoRoute(
         path: '/drs/self',
         builder: (_, state) => MakeMyDrsPage(add: state.uri.queryParameters['add']),
@@ -205,7 +208,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/quick-scan/in',
-        builder: (_, _) => const QuickScanPage(mode: QuickScanMode.inScan),
+        builder: (_, state) =>
+            QuickScanPage(mode: QuickScanMode.inScan, initialCode: state.uri.queryParameters['code']),
       ),
       GoRoute(
         path: '/quick-scan/out',

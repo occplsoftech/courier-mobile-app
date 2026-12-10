@@ -105,9 +105,11 @@ void main() {
     expect(find.text('DRS-000'), findsOneWidget);
     final req = seen.firstWhere((r) => r.path == '/api/v1/me/drs');
     expect(req.queryParameters['date'], _day(DateTime.now()));
-    expect(find.text('Home'), findsNothing, reason: 'no bottom bar for a delivery person');
+    expect(find.byTooltip('Scan a parcel'), findsOneWidget, reason: 'his bar: Home, Scan, Menu');
     expect(find.text('Bookings'), findsNothing);
 
+    await t.ensureVisible(find.text('DRS-000'));
+    await t.pumpAndSettle();
     await t.tap(find.text('DRS-000'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
@@ -134,7 +136,7 @@ void main() {
       isFalse,
       reason: "never loads the whole branch's DRS list",
     );
-    expect(find.text('Home'), findsNothing, reason: 'no bottom bar for a delivery boy');
+    expect(find.byTooltip('Scan a parcel'), findsOneWidget, reason: 'his bar: Home, Scan, Menu');
   });
 
   testWidgets('run card shows failed count', (t) async {
