@@ -12,6 +12,7 @@ import '../../core/widgets/scanner_page.dart';
 import '../../core/widgets/ui.dart';
 import '../auth/application/auth_controller.dart';
 import '../drs/data/my_work_repository.dart';
+import '../duty/application/duty_controller.dart';
 import '../pod/presentation/failed_delivery.dart';
 import '../quick_scan/data/quick_scan_repository.dart';
 import '../shell/scan_menu.dart';
@@ -98,6 +99,7 @@ class _ScanResultSheetState extends ConsumerState<_ScanResultSheet> {
       }
       final decided = decideScanActions(
         rider: rider,
+        onDuty: ref.read(dutyControllerProvider) is OnDuty,
         status: s.status,
         atMyBranch: s.currentLocationId != null && s.currentLocationId == session?.operatingBranchId,
         check: check,

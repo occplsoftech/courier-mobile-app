@@ -100,8 +100,8 @@ class _AppShellState extends ConsumerState<AppShell> {
         body: shell,
         floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
         floatingActionButton: !canScan || typing ? null : _ScanButton(onPressed: () => openScan(context, ref)),
-        // Bottom bar on every screen size, tablets included. A delivery person's shell shows Home only:
-        // his bar is Home, Scan and the side menu, and without Scan he has no bar.
+        // Bottom bar on every screen size, tablets included. A delivery person's bar is Home, Scan and the
+        // side menu; without Scan he has no bar.
         bottomNavigationBar: deliveryPerson && !canScan
             ? null
             : MediaQuery.withClampedTextScaling(

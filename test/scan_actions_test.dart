@@ -6,8 +6,16 @@ const _mine = SelfDrsCheck(ok: false, mine: true, number: 'AWB1', shipmentId: 's
 const _free = SelfDrsCheck(ok: true, number: 'AWB1', shipmentId: 's1');
 const _other = SelfDrsCheck(ok: false, number: 'AWB1', reason: 'On another DRS.');
 
-({List<ScanAction> actions, String? reason}) rider(String status, SelfDrsCheck? check) =>
-    decideScanActions(rider: true, status: status, atMyBranch: true, check: check, canInScan: false, canMakeDrs: false);
+({List<ScanAction> actions, String? reason}) rider(String status, SelfDrsCheck? check, {bool onDuty = true}) =>
+    decideScanActions(
+      rider: true,
+      onDuty: onDuty,
+      status: status,
+      atMyBranch: true,
+      check: check,
+      canInScan: false,
+      canMakeDrs: false,
+    );
 
 ({List<ScanAction> actions, String? reason}) office(
   String status, {
@@ -16,6 +24,7 @@ const _other = SelfDrsCheck(ok: false, number: 'AWB1', reason: 'On another DRS.'
   bool canMakeDrs = true,
 }) => decideScanActions(
   rider: false,
+  onDuty: false,
   status: status,
   atMyBranch: atMyBranch,
   canInScan: canInScan,
@@ -40,6 +49,14 @@ void main() {
     });
     test('no check answer: open it only', () {
       expect(rider('IN_SCAN', null).actions, [ScanAction.openShipment]);
+    });
+    test('off duty: open it only, and why', () {
+      for (final (status, check) in [('OUT_FOR_DELIVERY', _mine), ('IN_SCAN', _free)]) {
+        final r = rider(status, check, onDuty: false);
+        expect(r.actions, [ScanAction.openShipment]);
+        expect(r.reason, 'Start duty to open your runs.');
+      }
+      expect(rider('DELIVERED', _other, onDuty: false).actions, [ScanAction.viewPod]);
     });
     test('mine but not out for delivery yet: open it only', () {
       expect(rider('IN_SCAN', _mine).actions, [ScanAction.openShipment]);

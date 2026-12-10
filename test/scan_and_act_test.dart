@@ -21,6 +21,7 @@ void main() {
   late Map<String, Map<String, dynamic>> checks;
   late bool offline;
   late List<String> asked;
+  late bool badCheck;
 
   Map<String, dynamic> shipment(String awb) => {
     'id': 's-$awb',
@@ -55,6 +56,7 @@ void main() {
         }),
       );
     }
+    if (badCheck && r.path == '/api/v1/me/drs/check') return (status: 200, body: ok('not a check'));
     return switch (r.path) {
       '/api/v1/me/drs/check' => (
         status: 200,
@@ -92,6 +94,7 @@ void main() {
     checks = {};
     offline = false;
     asked = [];
+    badCheck = false;
   });
 
   group('delivery boy', () {
@@ -140,6 +143,15 @@ void main() {
       await t.pumpAndSettle();
       expect(find.byType(ShipmentDetailPage), findsOneWidget);
     });
+  });
+
+  testWidgets('a broken check answer still shows the shipment, to open', (t) async {
+    status['AWB8'] = 'OUT_FOR_DELIVERY';
+    badCheck = true;
+    await rider(t);
+    await scan(t, 'AWB8');
+    expect(find.text('AWB8'), findsOneWidget);
+    expect(find.text('Open shipment'), findsOneWidget);
   });
 
   group('office user', () {

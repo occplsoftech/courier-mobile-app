@@ -1,4 +1,5 @@
 import '../drs/data/my_work_repository.dart';
+import '../duty/application/duty_controller.dart';
 
 /// What the person may do with a scanned shipment.
 enum ScanAction {
@@ -22,9 +23,11 @@ enum ScanAction {
 /// Picks the actions for a scanned shipment from who is scanning and how it stands.
 ///
 /// [rider] is a delivery boy / Delivery Operator; [check] is his `GET /me/drs/check`
-/// answer (null when it could not be had). The server still guards every action.
+/// answer (null when it could not be had); off duty he only looks, as his runs and POD need duty.
+/// The server still guards every action.
 ({List<ScanAction> actions, String? reason}) decideScanActions({
   required bool rider,
+  required bool onDuty,
   required String status,
   required bool atMyBranch,
   SelfDrsCheck? check,
@@ -33,6 +36,7 @@ enum ScanAction {
 }) {
   if (rider) {
     if (status == 'DELIVERED') return (actions: const [ScanAction.viewPod], reason: null);
+    if (!onDuty) return (actions: const [ScanAction.openShipment], reason: dutyRequiredMessage);
     if (check != null && check.mine && status == 'OUT_FOR_DELIVERY') {
       return (actions: const [ScanAction.deliver, ScanAction.notDelivered], reason: null);
     }
