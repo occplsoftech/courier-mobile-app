@@ -15,7 +15,10 @@ import '../data/my_work_repository.dart';
 /// Make my DRS: the delivery boy scans or types shipment numbers of his branch and puts them on a new DRS in his
 /// own name. The server checks every number (green / red with a reason) and again when he confirms.
 class MakeMyDrsPage extends ConsumerStatefulWidget {
-  const MakeMyDrsPage({super.key});
+  const MakeMyDrsPage({super.key, this.initialNumber});
+
+  /// Scanned from the bottom-bar Scan: added on open.
+  final String? initialNumber;
 
   @override
   ConsumerState<MakeMyDrsPage> createState() => _MakeMyDrsPageState();
@@ -33,6 +36,12 @@ class _MakeMyDrsPageState extends ConsumerState<MakeMyDrsPage> {
   final _field = TextEditingController();
   final _rows = <String, _Row>{};
   bool _sending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialNumber case final n?) WidgetsBinding.instance.addPostFrameCallback((_) => mounted && _add(n));
+  }
 
   @override
   void dispose() {

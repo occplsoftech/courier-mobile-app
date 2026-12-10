@@ -2,6 +2,8 @@ import 'dart:collection';
 
 import 'package:branch_ops/core/widgets/scanner_page.dart';
 import 'package:branch_ops/features/duty/data/duty_location.dart';
+import 'package:branch_ops/features/drs/presentation/make_my_drs_page.dart';
+import 'package:branch_ops/features/drs/presentation/new_drs_page.dart';
 import 'package:branch_ops/features/pod/presentation/pod_page.dart';
 import 'package:branch_ops/features/quick_scan/presentation/quick_scan_page.dart';
 import 'package:branch_ops/features/scan/scan_and_act.dart';
@@ -18,6 +20,7 @@ void main() {
   late Map<String, String> status;
   late Map<String, Map<String, dynamic>> checks;
   late bool offline;
+  late List<String> asked;
 
   Map<String, dynamic> shipment(String awb) => {
     'id': 's-$awb',
@@ -30,6 +33,7 @@ void main() {
   };
 
   FakeHandler server() => (r) async {
+    asked.add(r.uri.toString());
     if (offline && r.path.startsWith('/api/v1/shipments')) {
       throw DioException.connectionError(requestOptions: r, reason: 'down');
     }
@@ -38,7 +42,19 @@ void main() {
       if (!status.containsKey(awb)) return (status: 404, body: errorBody('Not found.'));
       return (status: 200, body: ok(shipment(awb)));
     }
-    if (r.path == '/api/v1/shipments') return (status: 404, body: errorBody('Not found.'));
+    if (r.path == '/api/v1/shipments') {
+      if (r.queryParameters.containsKey('search')) return (status: 404, body: errorBody('Not found.'));
+      // Ready for delivery here: every IN_SCAN shipment.
+      return (
+        status: 200,
+        body: ok({
+          'content': [
+            for (final e in status.entries)
+              if (e.value == 'IN_SCAN') shipment(e.key),
+          ],
+        }),
+      );
+    }
     return switch (r.path) {
       '/api/v1/me/drs/check' => (
         status: 200,
@@ -75,6 +91,7 @@ void main() {
     status = {};
     checks = {};
     offline = false;
+    asked = [];
   });
 
   group('delivery boy', () {
@@ -105,6 +122,11 @@ void main() {
       await scan(t, 'AWB2');
       expect(find.text('Take on my DRS'), findsOneWidget);
       expect(find.text('Deliver'), findsNothing);
+      await t.tap(find.text('Take on my DRS'));
+      await t.pumpAndSettle();
+      expect(find.byType(MakeMyDrsPage), findsOneWidget);
+      expect(find.text('AWB2'), findsOneWidget, reason: 'already on the list to take');
+      expect(asked.where((u) => u.contains('/me/drs/check?number=AWB2')), hasLength(2));
     });
 
     testWidgets('someone else\'s: the reason and Open shipment only', (t) async {
@@ -142,6 +164,8 @@ void main() {
       await t.tap(find.text('In-scan'));
       await t.pumpAndSettle();
       expect(find.byType(QuickScanPage), findsOneWidget);
+      expect(asked.where((u) => u.contains('/shipments/track/AWB5')), hasLength(2), reason: 'opened on it');
+      expect(find.text('No shipment found for AWB5.'), findsNothing);
     });
 
     testWidgets('free at my branch: Add to a DRS', (t) async {
@@ -149,6 +173,10 @@ void main() {
       await office(t);
       await scan(t, 'AWB6');
       expect(find.text('Add to a DRS'), findsOneWidget);
+      await t.tap(find.text('Add to a DRS'));
+      await t.pumpAndSettle();
+      expect(find.byType(NewDrsPage), findsOneWidget);
+      expect(find.text('S-AWB6 added.'), findsOneWidget);
     });
   });
 

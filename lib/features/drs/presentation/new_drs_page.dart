@@ -24,7 +24,10 @@ import '../../../core/widgets/ui.dart';
 
 /// Make a DRS: pick shipments waiting for delivery, assign a delivery partner.
 class NewDrsPage extends ConsumerStatefulWidget {
-  const NewDrsPage({super.key});
+  const NewDrsPage({super.key, this.initialAwb});
+
+  /// Scanned from the bottom-bar Scan: added once the list is in.
+  final String? initialAwb;
 
   @override
   ConsumerState<NewDrsPage> createState() => _NewDrsPageState();
@@ -54,6 +57,9 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
   void initState() {
     super.initState();
     _load();
+    if (widget.initialAwb case final awb?) {
+      _ready!.then((_) => mounted ? _addByAwb(awb) : null, onError: (_) {});
+    }
   }
 
   @override
