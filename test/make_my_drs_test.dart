@@ -240,6 +240,29 @@ void main() {
       expect(detail.queryParameters['drsNumber'] ?? detail.queryParameters['drs'], anyOf('DRS-9', isNull));
     });
 
+    testWidgets('new DRS refreshes the My Deliveries tabs', (t) async {
+      // Tall screen, like a phone: the tabs are built on home under Make my DRS.
+      t.view.physicalSize = const Size(1080, 6000);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await open(t);
+      await openScreen(t);
+      await type(t, 'AWB1');
+      await t.tap(find.text('Take 1 on my DRS'));
+      await t.pumpAndSettle();
+      final before = seen.where((r) => r.path == '/api/v1/me/deliveries').length;
+      await t.tap(find.text('Confirm and go'));
+      await t.pumpAndSettle();
+      await t.pageBack(); // from the run back to home
+      await t.pumpAndSettle();
+      final post = seen.indexWhere((r) => r.method == 'POST' && r.path == '/api/v1/me/drs');
+      expect(
+        seen.skip(post).where((r) => r.path == '/api/v1/me/deliveries').length,
+        greaterThan(0),
+        reason: 'Pending count on home must include the shipments just taken (before: $before)',
+      );
+    });
+
     testWidgets('partial result lists failed rows', (t) async {
       await open(t);
       await openScreen(t);
