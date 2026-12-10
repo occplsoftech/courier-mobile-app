@@ -8,9 +8,10 @@ import '../../core/widgets/scanner_page.dart';
 import '../../core/widgets/ui.dart';
 import '../auth/application/auth_controller.dart';
 import '../quick_scan/data/quick_scan_repository.dart';
+import '../scan/scan_and_act.dart';
 
 enum ScanChoice {
-  find('Find a shipment', 'See where it is', Icons.search, AppColors.indigo),
+  find('Scan a shipment', 'See it and what you can do', Icons.qr_code_scanner, AppColors.indigo),
   inScan('Quick In-scan', 'Parcels that arrived', Icons.move_to_inbox_outlined, AppColors.teal),
   outScan('Quick Out Scan', 'Parcels that leave', Icons.outbox_outlined, AppColors.orange);
 
@@ -24,6 +25,8 @@ enum ScanChoice {
 
 /// What the signed-in person may scan for.
 final scanChoicesProvider = Provider<List<ScanChoice>>((ref) {
+  // A delivery person's Scan is for his own shipments only.
+  if (ref.watch(sessionProvider)?.isDeliveryPerson ?? false) return const [ScanChoice.find];
   final access = ref.watch(quickScanAccessProvider);
   return [
     if (ref.watch(sessionProvider)?.can(Permissions.shipmentRead) ?? false) ScanChoice.find,
@@ -81,7 +84,7 @@ Future<void> openScan(BuildContext context, WidgetRef ref) async {
   if (choice == null || !context.mounted) return;
   switch (choice) {
     case ScanChoice.find:
-      await scanToFind(context);
+      await scanAndAct(context, ref);
     case ScanChoice.inScan:
       await context.push('/quick-scan/in');
     case ScanChoice.outScan:

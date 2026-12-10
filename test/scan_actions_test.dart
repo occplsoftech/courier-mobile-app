@@ -6,14 +6,8 @@ const _mine = SelfDrsCheck(ok: false, mine: true, number: 'AWB1', shipmentId: 's
 const _free = SelfDrsCheck(ok: true, number: 'AWB1', shipmentId: 's1');
 const _other = SelfDrsCheck(ok: false, number: 'AWB1', reason: 'On another DRS.');
 
-({List<ScanAction> actions, String? reason}) rider(String status, SelfDrsCheck? check) => decideScanActions(
-  rider: true,
-  status: status,
-  atMyBranch: true,
-  check: check,
-  canInScan: false,
-  canMakeDrs: false,
-);
+({List<ScanAction> actions, String? reason}) rider(String status, SelfDrsCheck? check) =>
+    decideScanActions(rider: true, status: status, atMyBranch: true, check: check, canInScan: false, canMakeDrs: false);
 
 ({List<ScanAction> actions, String? reason}) office(
   String status, {
