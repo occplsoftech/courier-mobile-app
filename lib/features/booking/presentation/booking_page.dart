@@ -667,24 +667,13 @@ class _ChargesStep extends ConsumerWidget {
               onChanged: (v) => ref.read(bookingDraftProvider.notifier).update((x) => x.copyWith(serviceTypeId: v)),
             ),
             const SizedBox(height: 12),
-            // Picks the Package Type, which chooses the cash or business customer's rate card.
-            SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: false, label: Text('Parcel'), icon: Icon(Icons.inventory_2_outlined)),
-                ButtonSegment(value: true, label: Text('Document'), icon: Icon(Icons.description_outlined)),
-              ],
-              selected: {d.document},
-              onSelectionChanged: (v) {
-                final types = ref.read(packageTypesProvider).value ?? const <Option>[];
-                ref
-                    .read(bookingDraftProvider.notifier)
-                    .update(
-                      (x) => x.copyWith(
-                        document: v.first,
-                        packageTypeId: packageTypeFor(types, document: v.first),
-                      ),
-                    );
-              },
+            // The rate card (cash, or the business customer's) is priced per package type.
+            _OptionDropdown(
+              label: 'Package type',
+              options: ref.watch(packageTypesProvider),
+              value: d.packageTypeId,
+              onRetry: () => ref.invalidate(packageTypesProvider),
+              onChanged: (v) => ref.read(bookingDraftProvider.notifier).update((x) => x.copyWith(packageTypeId: v)),
             ),
             const SizedBox(height: 12),
             _OptionDropdown(
@@ -737,7 +726,7 @@ void _selectDefaults(WidgetRef ref, BookingDraft d) {
   final payments = ref.watch(paymentModesProvider).value;
   final service = d.serviceTypeId == null ? services?.firstOrNull?.id : null;
   final types = ref.watch(packageTypesProvider).value;
-  final packageType = d.packageTypeId == null && types != null ? packageTypeFor(types, document: d.document) : null;
+  final packageType = d.packageTypeId == null && types != null ? packageTypeFor(types, document: false) : null;
   final payment = d.paymentModeId == null
       ? (payments?.where((m) => m.code.toUpperCase() == 'PAID').firstOrNull ?? payments?.firstOrNull)?.id
       : null;

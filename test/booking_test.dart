@@ -562,7 +562,9 @@ void main() {
       await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Document'));
+      await tester.tap(find.text('Non-Document (NDOC)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Document (DOC)').last);
       await tester.pumpAndSettle();
 
       expect(container.read(bookingDraftProvider).packageTypeId, 'pkg-doc');
@@ -735,5 +737,17 @@ void main() {
     test('a parcel is the Non-Document type', () => expect(packageTypeFor(types, document: false), 'n'));
     test('a document is the Document type, not Non-Document', () => expect(packageTypeFor(types, document: true), 'd'));
     test('no such type: none', () => expect(packageTypeFor(const [], document: false), isNull));
+    test('a company that calls it Parcel', () {
+      const named = [
+        Option(id: 'c', code: 'CGO', name: 'Cargo'),
+        Option(id: 'd', code: 'DOC', name: 'Document'),
+        Option(id: 'p', code: 'PCL', name: 'Parcel'),
+      ];
+      expect(packageTypeFor(named, document: false), 'p');
+    });
+    test('neither name: the first type that is not documents', () {
+      const named = [Option(id: 'd', code: 'DOC', name: 'Document'), Option(id: 'b', code: 'BOX', name: 'Box')];
+      expect(packageTypeFor(named, document: false), 'b');
+    });
   });
 }

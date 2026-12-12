@@ -115,14 +115,15 @@ final serviceTypesProvider = FutureProvider<List<Option>>((ref) => ref.watch(mas
 
 final packageTypesProvider = FutureProvider<List<Option>>((ref) => ref.watch(mastersRepositoryProvider).packageTypes());
 
-/// The Package Type for a parcel (Non-Document) or for documents, matched by name as on the web booking form;
-/// null when the master has no such row.
+/// The Package Type to start a booking with: for documents the "Document" row; for a parcel the "Non-Document" row,
+/// else "Parcel", else the first row that is not documents (names differ by company). Null when none fits.
 String? packageTypeFor(List<Option> types, {required bool document}) {
-  final doc = RegExp(r'^\s*doc', caseSensitive: false);
-  final nonDoc = RegExp(r'non[\s-]?doc', caseSensitive: false);
-  return types
-      .where((o) => document ? doc.hasMatch(o.name) && !o.name.toLowerCase().contains('non') : nonDoc.hasMatch(o.name))
-      .firstOrNull
+  bool isDoc(Option o) =>
+      RegExp(r'^\s*doc', caseSensitive: false).hasMatch(o.name) && !o.name.toLowerCase().contains('non');
+  if (document) return types.where(isDoc).firstOrNull?.id;
+  return (types.where((o) => RegExp(r'non[\s-]?doc', caseSensitive: false).hasMatch(o.name)).firstOrNull ??
+          types.where((o) => o.name.toLowerCase().contains('parcel')).firstOrNull ??
+          types.where((o) => !isDoc(o)).firstOrNull)
       ?.id;
 }
 

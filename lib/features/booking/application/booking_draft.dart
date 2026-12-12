@@ -69,7 +69,6 @@ class BookingDraft {
     this.ewayConsignorGstin = '',
     this.ewayConsigneeGstin = '',
     this.serviceTypeId,
-    this.document = false,
     this.packageTypeId,
     this.paymentModeId,
     this.codAmount,
@@ -113,9 +112,6 @@ class BookingDraft {
   final String ewayConsignorGstin;
   final String ewayConsigneeGstin;
   final String? serviceTypeId;
-
-  /// Documents rather than a parcel. Picks [packageTypeId]: the rate card is chosen by package type.
-  final bool document;
 
   /// Package Type master row (Document / Non-Document). The server prices from the cash or business customer's rate
   /// card only when it knows the package type; without it, it falls back to District Level Freight.
@@ -250,7 +246,6 @@ class BookingDraft {
     String? ewayConsignorGstin,
     String? ewayConsigneeGstin,
     Object? serviceTypeId = _keep,
-    bool? document,
     Object? packageTypeId = _keep,
     Object? paymentModeId = _keep,
     Object? codAmount = _keep,
@@ -288,7 +283,6 @@ class BookingDraft {
     ewayConsignorGstin: ewayConsignorGstin ?? this.ewayConsignorGstin,
     ewayConsigneeGstin: ewayConsigneeGstin ?? this.ewayConsigneeGstin,
     serviceTypeId: serviceTypeId == _keep ? this.serviceTypeId : serviceTypeId as String?,
-    document: document ?? this.document,
     packageTypeId: packageTypeId == _keep ? this.packageTypeId : packageTypeId as String?,
     paymentModeId: paymentModeId == _keep ? this.paymentModeId : paymentModeId as String?,
     codAmount: codAmount == _keep ? this.codAmount : codAmount as num?,
