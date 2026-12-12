@@ -101,12 +101,12 @@ class _MyDeliveriesTabsState extends ConsumerState<MyDeliveriesTabs> {
       for (final i in items)
         _Card(
           color: _pendingColor,
-          title: i.receiverName ?? i.trackingNumber,
+          title: i.receiverName ?? i.number,
           chip: (i.codAmount ?? 0) > 0
               ? _Chip('COD ${Fmt.money(i.codAmount!)}', _pendingColor, const Color(0xFFFFF4E5))
               : const _Chip('Prepaid', _deliveredColor, Color(0xFFE7F5EC)),
           lines: [
-            [i.trackingNumber, i.drsNumber].nonNulls.join(' · '),
+            [i.number, i.drsNumber].nonNulls.join(' · '),
             if (i.assignedAt != null && DateUtils.dateOnly(i.assignedAt!.toLocal()).isBefore(today))
               'Out since ${Fmt.date(i.assignedAt!.toLocal())}',
           ],
@@ -144,11 +144,11 @@ class _MyDeliveriesTabsState extends ConsumerState<MyDeliveriesTabs> {
         out.add(
           _Card(
             color: _deliveredColor,
-            title: i.receiverName ?? i.trackingNumber,
+            title: i.receiverName ?? i.number,
             chip: _podChip(i.podState),
             lines: [
               [
-                i.trackingNumber,
+                i.number,
                 if (i.deliveredAt != null) TimeOfDay.fromDateTime(i.deliveredAt!.toLocal()).format(context),
               ].join(' · '),
               if (i.podState == PodState.rejected && i.podReason != null) 'Rejected: ${i.podReason}',
@@ -167,9 +167,9 @@ class _MyDeliveriesTabsState extends ConsumerState<MyDeliveriesTabs> {
         if (i.podState == PodState.rejected)
           _Card(
             color: _rejectedColor,
-            title: i.receiverName ?? i.trackingNumber,
+            title: i.receiverName ?? i.number,
             lines: [
-              [i.trackingNumber, if (i.deliveredAt != null) Fmt.date(i.deliveredAt!.toLocal())].join(' · '),
+              [i.number, if (i.deliveredAt != null) Fmt.date(i.deliveredAt!.toLocal())].join(' · '),
               'Rejected: ${i.podReason ?? 'photo not accepted'}',
             ],
             actions: [
@@ -184,9 +184,9 @@ class _MyDeliveriesTabsState extends ConsumerState<MyDeliveriesTabs> {
         else
           _Card(
             color: _podColor,
-            title: i.receiverName ?? i.trackingNumber,
+            title: i.receiverName ?? i.number,
             lines: [
-              [i.trackingNumber, if (i.deliveredAt != null) Fmt.date(i.deliveredAt!.toLocal())].join(' · '),
+              [i.number, if (i.deliveredAt != null) Fmt.date(i.deliveredAt!.toLocal())].join(' · '),
               'No photo yet',
             ],
             actions: [

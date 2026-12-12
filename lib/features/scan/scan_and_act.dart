@@ -162,10 +162,7 @@ class _ScanResultSheetState extends ConsumerState<_ScanResultSheet> {
       Row(
         children: [
           Expanded(
-            child: Text(
-              s.trackingNumber.isNotEmpty ? s.trackingNumber : s.number,
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-            ),
+            child: Text(s.number, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
           ),
           TintPill(_statusText(s.status), color: AppColors.indigo),
         ],

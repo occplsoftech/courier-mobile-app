@@ -13,6 +13,7 @@ import 'support/fakes.dart';
 Map<String, dynamic> item(String id, {String? pod, String? reason, String? deliveredAt, String? contact = '98'}) => {
   'shipmentId': id,
   'trackingNumber': 'AWB-$id',
+  'shipmentNumber': 'S-$id',
   'drsNumber': 'DRS-1',
   'receiverName': 'R $id',
   'receiverAddress': 'Addr $id',
@@ -126,6 +127,8 @@ void main() {
       expect(find.text('Deliver'), findsNWidgets(2));
       expect(find.text('Map'), findsNWidgets(2));
       expect(find.text('Call'), findsOneWidget);
+      expect(find.textContaining('S-p1'), findsOneWidget, reason: 'the shipment no. is shown, not the AWB');
+      expect(find.textContaining('AWB-p1'), findsNothing);
     });
 
     testWidgets('delivered grouped by day', (t) async {

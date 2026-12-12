@@ -65,7 +65,7 @@ class SelfDrsCheck {
   factory SelfDrsCheck.fromJson(Map<String, dynamic> j, String typed) => SelfDrsCheck(
     ok: j['ok'] == true,
     mine: j['mine'] == true,
-    number: jStr(j['trackingNumber']) ?? typed,
+    number: shipmentNo(jStr(j['shipmentNumber']), jStr(j['trackingNumber']) ?? typed),
     shipmentId: jStr(j['shipmentId']),
     kind: jStr(j['kind']),
     receiverName: jStr(j['receiverName']),
@@ -88,7 +88,7 @@ class SelfDrsResult {
       for (final r in jList(j['rows']))
         (
           shipmentId: jStr(r['shipmentId']) ?? '',
-          number: jStr(r['trackingNumber']) ?? '',
+          number: shipmentNo(jStr(r['shipmentNumber']), jStr(r['trackingNumber']) ?? ''),
           ok: r['ok'] == true,
           reason: jStr(r['reason']),
         ),
