@@ -667,6 +667,26 @@ class _ChargesStep extends ConsumerWidget {
               onChanged: (v) => ref.read(bookingDraftProvider.notifier).update((x) => x.copyWith(serviceTypeId: v)),
             ),
             const SizedBox(height: 12),
+            // Picks the Package Type, which chooses the cash or business customer's rate card.
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: false, label: Text('Parcel'), icon: Icon(Icons.inventory_2_outlined)),
+                ButtonSegment(value: true, label: Text('Document'), icon: Icon(Icons.description_outlined)),
+              ],
+              selected: {d.document},
+              onSelectionChanged: (v) {
+                final types = ref.read(packageTypesProvider).value ?? const <Option>[];
+                ref
+                    .read(bookingDraftProvider.notifier)
+                    .update(
+                      (x) => x.copyWith(
+                        document: v.first,
+                        packageTypeId: packageTypeFor(types, document: v.first),
+                      ),
+                    );
+              },
+            ),
+            const SizedBox(height: 12),
             _OptionDropdown(
               label: 'Payment mode',
               options: ref.watch(paymentModesProvider),
@@ -716,15 +736,21 @@ void _selectDefaults(WidgetRef ref, BookingDraft d) {
   final services = ref.watch(serviceTypesProvider).value;
   final payments = ref.watch(paymentModesProvider).value;
   final service = d.serviceTypeId == null ? services?.firstOrNull?.id : null;
+  final types = ref.watch(packageTypesProvider).value;
+  final packageType = d.packageTypeId == null && types != null ? packageTypeFor(types, document: d.document) : null;
   final payment = d.paymentModeId == null
       ? (payments?.where((m) => m.code.toUpperCase() == 'PAID').firstOrNull ?? payments?.firstOrNull)?.id
       : null;
-  if (service == null && payment == null) return;
+  if (service == null && payment == null && packageType == null) return;
   WidgetsBinding.instance.addPostFrameCallback((_) {
     ref
         .read(bookingDraftProvider.notifier)
         .update(
-          (x) => x.copyWith(serviceTypeId: x.serviceTypeId ?? service, paymentModeId: x.paymentModeId ?? payment),
+          (x) => x.copyWith(
+            serviceTypeId: x.serviceTypeId ?? service,
+            paymentModeId: x.paymentModeId ?? payment,
+            packageTypeId: x.packageTypeId ?? packageType,
+          ),
         );
   });
 }

@@ -113,6 +113,19 @@ final branchNamesProvider = FutureProvider<Map<String, Branch>>((ref) async {
 
 final serviceTypesProvider = FutureProvider<List<Option>>((ref) => ref.watch(mastersRepositoryProvider).serviceTypes());
 
+final packageTypesProvider = FutureProvider<List<Option>>((ref) => ref.watch(mastersRepositoryProvider).packageTypes());
+
+/// The Package Type for a parcel (Non-Document) or for documents, matched by name as on the web booking form;
+/// null when the master has no such row.
+String? packageTypeFor(List<Option> types, {required bool document}) {
+  final doc = RegExp(r'^\s*doc', caseSensitive: false);
+  final nonDoc = RegExp(r'non[\s-]?doc', caseSensitive: false);
+  return types
+      .where((o) => document ? doc.hasMatch(o.name) && !o.name.toLowerCase().contains('non') : nonDoc.hasMatch(o.name))
+      .firstOrNull
+      ?.id;
+}
+
 final paymentModesProvider = FutureProvider<List<Option>>((ref) => ref.watch(mastersRepositoryProvider).paymentModes());
 
 final bookingSettingsProvider = FutureProvider<BookingSettings>(
@@ -130,6 +143,12 @@ class MastersRepository {
   Future<List<Option>> serviceTypes() => _api.get(
     '/api/v1/master/service-types',
     query: {'status': 'ACTIVE', 'size': 100, 'sort': 'displayOrder,asc'},
+    parse: (d) => PageResponse.fromJson(jMap(d), Option.fromJson).content,
+  );
+
+  Future<List<Option>> packageTypes() => _api.get(
+    '/api/v1/master/package-types',
+    query: {'status': 'ACTIVE', 'size': 100},
     parse: (d) => PageResponse.fromJson(jMap(d), Option.fromJson).content,
   );
 
