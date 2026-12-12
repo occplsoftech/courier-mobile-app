@@ -41,14 +41,15 @@ class MyWorkHome extends ConsumerWidget {
               children: [
                 const DutyCard(),
                 const SizedBox(height: 12),
-                const MyDeliveriesTabs(),
-                const SizedBox(height: 4),
+                // On top: the assigned shipments list below can be long, and this is his main job of the day.
                 JobButton(
                   label: 'Make my DRS',
                   icon: Icons.qr_code_scanner,
                   colors: const [AppColors.primary, AppColors.primaryDark],
                   onPressed: () => context.push('/drs/self'),
                 ),
+                const SizedBox(height: 4),
+                const MyDeliveriesTabs(),
                 const GroupHeading("Today's runs"),
                 ...switch (runs) {
                   AsyncData(:final value) when value.isEmpty => [

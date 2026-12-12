@@ -1,3 +1,5 @@
+import 'package:branch_ops/features/drs/presentation/my_deliveries_tabs.dart';
+
 import 'dart:async';
 
 import 'package:branch_ops/core/network/api_client.dart';
@@ -211,6 +213,12 @@ void main() {
       expect(find.text('Make my DRS'), findsOneWidget);
       await openScreen(t);
       expect(find.text('camera on'), findsOneWidget);
+    });
+
+    testWidgets('Make my DRS sits above the assigned shipments list, right under the duty card', (t) async {
+      await open(t);
+      final button = t.getTopLeft(find.text('Make my DRS')).dy;
+      expect(button, lessThan(t.getTopLeft(find.byType(MyDeliveriesTabs)).dy));
     });
 
     testWidgets('opens on the camera with a big counter; typing is one tap away', (t) async {
