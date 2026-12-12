@@ -109,7 +109,8 @@ void main() {
       checks['AWB1'] = {'ok': false, 'mine': true, 'shipmentId': 's-AWB1', 'trackingNumber': 'AWB1'};
       await rider(t);
       await scan(t, 'AWB1');
-      expect(find.text('AWB1'), findsOneWidget);
+      expect(find.text('S-AWB1'), findsOneWidget, reason: 'the shipment no. is shown, not the AWB');
+      expect(find.text('AWB1'), findsNothing);
       expect(find.text('Asha'), findsOneWidget);
       expect(find.text('Deliver'), findsOneWidget);
       expect(find.text('Not delivered'), findsOneWidget);
@@ -120,7 +121,7 @@ void main() {
 
     testWidgets('a free one at his branch: Take on my DRS', (t) async {
       status['AWB2'] = 'IN_SCAN';
-      checks['AWB2'] = {'ok': true, 'shipmentId': 's-AWB2', 'trackingNumber': 'AWB2'};
+      checks['AWB2'] = {'ok': true, 'shipmentId': 's-AWB2', 'trackingNumber': 'AWB2', 'shipmentNumber': 'S-AWB2'};
       await rider(t);
       await scan(t, 'AWB2');
       expect(find.text('Take on my DRS'), findsOneWidget);
@@ -128,7 +129,8 @@ void main() {
       await t.tap(find.text('Take on my DRS'));
       await t.pumpAndSettle();
       expect(find.byType(MakeMyDrsPage), findsOneWidget);
-      expect(find.text('AWB2'), findsOneWidget, reason: 'already on the list to take');
+      expect(find.text('S-AWB2'), findsOneWidget, reason: 'already on the list to take, by its shipment no.');
+      expect(find.text('AWB2'), findsNothing);
       expect(asked.where((u) => u.contains('/me/drs/check?number=AWB2')), hasLength(2));
     });
 
@@ -150,7 +152,7 @@ void main() {
     badCheck = true;
     await rider(t);
     await scan(t, 'AWB8');
-    expect(find.text('AWB8'), findsOneWidget);
+    expect(find.text('S-AWB8'), findsOneWidget);
     expect(find.text('Open shipment'), findsOneWidget);
   });
 

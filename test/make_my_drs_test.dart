@@ -70,6 +70,19 @@ void main() {
       expect(r.rows.map((x) => x.ok), [true, false]);
       expect(r.rows.last.reason, 'Already on another DRS.');
     });
+
+    test('shows the shipment no., not the AWB, when the server sends both', () {
+      final c = SelfDrsCheck.fromJson({'ok': true, 'trackingNumber': 'AWB1', 'shipmentNumber': 'S-1'}, 'AWB1-001');
+      expect(c.number, 'S-1');
+      final r = SelfDrsResult.fromJson({
+        'drsNumber': 'DRS-9',
+        'rows': [
+          {'shipmentId': 's-1', 'trackingNumber': 'AWB1', 'shipmentNumber': 'S-1', 'ok': true},
+          {'shipmentId': 's-2', 'trackingNumber': 'AWB2', 'ok': true},
+        ],
+      });
+      expect(r.rows.map((x) => x.number), ['S-1', 'AWB2'], reason: 'an older server without it: the AWB');
+    });
   });
 
   group('screen', () {

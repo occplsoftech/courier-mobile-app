@@ -23,6 +23,7 @@ class DeliveryItem {
   const DeliveryItem({
     required this.shipmentId,
     required this.trackingNumber,
+    this.shipmentNumber,
     this.drsNumber,
     this.receiverName,
     this.receiverAddress,
@@ -37,6 +38,7 @@ class DeliveryItem {
   factory DeliveryItem.fromJson(Map<String, dynamic> j) => DeliveryItem(
     shipmentId: j['shipmentId'] as String,
     trackingNumber: (j['trackingNumber'] as String?) ?? '',
+    shipmentNumber: j['shipmentNumber'] as String?,
     drsNumber: j['drsNumber'] as String?,
     receiverName: j['receiverName'] as String?,
     receiverAddress: j['receiverAddress'] as String?,
@@ -50,6 +52,10 @@ class DeliveryItem {
 
   final String shipmentId;
   final String trackingNumber;
+  final String? shipmentNumber;
+
+  /// What people see: the shipment no. (the AWB only for an older server that does not send it).
+  String get number => shipmentNo(shipmentNumber, trackingNumber);
   final String? drsNumber;
   final String? receiverName;
   final String? receiverAddress;
