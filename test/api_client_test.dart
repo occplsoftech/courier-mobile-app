@@ -119,4 +119,23 @@ void main() {
       never.forEach((why, e) => expect(e.outcomeUnknown, isFalse, reason: why));
     });
   });
+
+  group('an answer the app cannot explain says what it was', () {
+    final request = RequestOptions(path: '/x');
+    test('an odd HTTP status with no message names the status', () {
+      final e = ApiException.fromDio(
+        DioException(
+          requestOptions: request,
+          type: DioExceptionType.badResponse,
+          response: Response(requestOptions: request, statusCode: 302, data: '<html>moved</html>'),
+        ),
+      );
+      expect(e.message, 'Something went wrong (HTTP 302).');
+    });
+
+    test('no answer at all names what failed', () {
+      final e = ApiException.fromDio(DioException(requestOptions: request, type: DioExceptionType.badCertificate));
+      expect(e.message, 'Something went wrong (badCertificate).');
+    });
+  });
 }

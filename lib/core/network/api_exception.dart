@@ -83,7 +83,8 @@ class ApiException implements Exception {
             fallback = 'Server error. Please try again shortly.';
           default:
             kind = ApiErrorKind.unknown;
-            fallback = 'Something went wrong.';
+            // Not an answer from our server (it always sends a message): say what it was, so it can be traced.
+            fallback = 'Something went wrong (${status != null ? 'HTTP $status' : e.type.name}).';
         }
     }
 
