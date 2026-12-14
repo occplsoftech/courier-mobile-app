@@ -188,6 +188,11 @@ class BookingRepository {
           'chargeableWeight': weight,
           'businessCustomerId': draft.businessCustomerId,
           'declaredValue': draft.declaredValue,
+          // The rate card is chosen by service and package type, from the sender's pincode.
+          'serviceTypeId': draft.serviceTypeId,
+          'packageTypeId': draft.packageTypeId,
+          'numberOfPackages': draft.packageCount,
+          'originPincode': draft.pickupPincode.trim().isEmpty ? null : draft.pickupPincode.trim(),
         },
         parse: jMap,
       ),

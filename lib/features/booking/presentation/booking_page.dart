@@ -667,6 +667,15 @@ class _ChargesStep extends ConsumerWidget {
               onChanged: (v) => ref.read(bookingDraftProvider.notifier).update((x) => x.copyWith(serviceTypeId: v)),
             ),
             const SizedBox(height: 12),
+            // The rate card (cash, or the business customer's) is priced per package type.
+            _OptionDropdown(
+              label: 'Package type',
+              options: ref.watch(packageTypesProvider),
+              value: d.packageTypeId,
+              onRetry: () => ref.invalidate(packageTypesProvider),
+              onChanged: (v) => ref.read(bookingDraftProvider.notifier).update((x) => x.copyWith(packageTypeId: v)),
+            ),
+            const SizedBox(height: 12),
             _OptionDropdown(
               label: 'Payment mode',
               options: ref.watch(paymentModesProvider),
@@ -716,15 +725,21 @@ void _selectDefaults(WidgetRef ref, BookingDraft d) {
   final services = ref.watch(serviceTypesProvider).value;
   final payments = ref.watch(paymentModesProvider).value;
   final service = d.serviceTypeId == null ? services?.firstOrNull?.id : null;
+  final types = ref.watch(packageTypesProvider).value;
+  final packageType = d.packageTypeId == null && types != null ? packageTypeFor(types, document: false) : null;
   final payment = d.paymentModeId == null
       ? (payments?.where((m) => m.code.toUpperCase() == 'PAID').firstOrNull ?? payments?.firstOrNull)?.id
       : null;
-  if (service == null && payment == null) return;
+  if (service == null && payment == null && packageType == null) return;
   WidgetsBinding.instance.addPostFrameCallback((_) {
     ref
         .read(bookingDraftProvider.notifier)
         .update(
-          (x) => x.copyWith(serviceTypeId: x.serviceTypeId ?? service, paymentModeId: x.paymentModeId ?? payment),
+          (x) => x.copyWith(
+            serviceTypeId: x.serviceTypeId ?? service,
+            paymentModeId: x.paymentModeId ?? payment,
+            packageTypeId: x.packageTypeId ?? packageType,
+          ),
         );
   });
 }

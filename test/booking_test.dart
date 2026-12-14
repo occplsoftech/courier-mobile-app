@@ -176,6 +176,16 @@ void main() {
               ],
             }),
           );
+        case '/api/v1/master/package-types':
+          return (
+            status: 200,
+            body: ok({
+              'content': [
+                {'id': 'pkg-doc', 'code': 'DOC', 'name': 'Document'},
+                {'id': 'pkg-non', 'code': 'NDOC', 'name': 'Non-Document'},
+              ],
+            }),
+          );
         case '/api/v1/master/payment-modes':
           return (
             status: 200,
@@ -386,6 +396,10 @@ void main() {
 
       expect(find.text('Estimate'), findsOneWidget);
       final weight = (estimates.last.data as Map<String, dynamic>)['chargeableWeight'] as num;
+      // Without these the server skips the cash rate card and asks for District Level Freight.
+      expect((estimates.last.data as Map)['serviceTypeId'], 'svc-1');
+      expect((estimates.last.data as Map)['packageTypeId'], 'pkg-non');
+      expect((estimates.last.data as Map)['originPincode'], isNotNull);
       expect(weight, lessThan(15), reason: 'the server no longer bills the company minimum weight');
       expect(find.text('₹420.00'), findsOneWidget, reason: 'freight from District Level Freight');
       expect(find.text('Net amount'), findsNothing, reason: 'no client-side total');
@@ -532,6 +546,29 @@ void main() {
       expect(find.text('Standard (STD)'), findsOneWidget);
       expect(find.text('Paid (PAID)'), findsOneWidget);
       expect(find.text('Server price'), findsOneWidget, reason: 'charges load without picking anything');
+    });
+
+    testWidgets('a parcel is priced as Non-Document, so the cash or customer rate card applies', (tester) async {
+      final container = await openBooking(tester, timeoutOnCreate: false);
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+
+      expect(container.read(bookingDraftProvider).packageTypeId, 'pkg-non');
+      expect((previews.last.data as Map)['packageTypeId'], 'pkg-non');
+    });
+
+    testWidgets('choosing Document prices and books as Document', (tester) async {
+      final container = await openBooking(tester, timeoutOnCreate: false);
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Non-Document (NDOC)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Document (DOC)').last);
+      await tester.pumpAndSettle();
+
+      expect(container.read(bookingDraftProvider).packageTypeId, 'pkg-doc');
+      expect((previews.last.data as Map)['packageTypeId'], 'pkg-doc');
     });
 
     testWidgets('COD asks for the amount the rider collects, then prices and books with it', (tester) async {
@@ -689,6 +726,28 @@ void main() {
 
       expect(find.text('Enter a 6-digit pincode'), findsWidgets, reason: 'destination is the first step');
       expect(find.text('Choose service type and payment mode to see charges.'), findsNothing);
+    });
+  });
+
+  group('packageTypeFor', () {
+    const types = [
+      Option(id: 'n', code: 'NDOC', name: 'Non Document'),
+      Option(id: 'd', code: 'DOC', name: 'Documents'),
+    ];
+    test('a parcel is the Non-Document type', () => expect(packageTypeFor(types, document: false), 'n'));
+    test('a document is the Document type, not Non-Document', () => expect(packageTypeFor(types, document: true), 'd'));
+    test('no such type: none', () => expect(packageTypeFor(const [], document: false), isNull));
+    test('a company that calls it Parcel', () {
+      const named = [
+        Option(id: 'c', code: 'CGO', name: 'Cargo'),
+        Option(id: 'd', code: 'DOC', name: 'Document'),
+        Option(id: 'p', code: 'PCL', name: 'Parcel'),
+      ];
+      expect(packageTypeFor(named, document: false), 'p');
+    });
+    test('neither name: the first type that is not documents', () {
+      const named = [Option(id: 'd', code: 'DOC', name: 'Document'), Option(id: 'b', code: 'BOX', name: 'Box')];
+      expect(packageTypeFor(named, document: false), 'b');
     });
   });
 }
