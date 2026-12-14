@@ -767,6 +767,30 @@ void main() {
       expect(find.text('Upload a different photo'), findsNothing);
     });
 
+    testWidgets('after delivery more photos can be added, with the POD waiting for review', (tester) async {
+      final server = _Server(status: 'DELIVERED', existingPod: {'id': 'pod-0', 'verificationStatus': 'PENDING'});
+      await _open(tester, server, route: '/pod?shipmentId=s1&after=1');
+      expect(find.text('Proof photos (optional, up to 5)'), findsOneWidget);
+
+      for (var i = 0; i < 2; i++) {
+        await tester.ensureVisible(find.text('Add photo'));
+        await tester.tap(find.text('Add photo'));
+        await tester.pumpAndSettle();
+      }
+
+      expect(server.proofUploads, hasLength(2));
+      expect(server.uploads, isEmpty, reason: 'the POD on file stays as it is');
+    });
+
+    testWidgets('after delivery, before any POD, more photos can be added too', (tester) async {
+      final server = _Server(status: 'DELIVERED');
+      await _open(tester, server, route: '/pod?shipmentId=s1&after=1');
+      await tester.ensureVisible(find.text('Add photo'));
+      await tester.tap(find.text('Add photo'));
+      await tester.pumpAndSettle();
+      expect(server.proofUploads, hasLength(1));
+    });
+
     testWidgets('before delivery a POD on file can still be replaced', (tester) async {
       final server = _Server(existingPod: {'id': 'pod-0', 'verificationStatus': 'PENDING'});
       await _open(tester, server);
