@@ -44,13 +44,14 @@ Future<void> scanAndAct(BuildContext context, WidgetRef ref) async {
 }
 
 Future<void> _run(BuildContext context, WidgetRef ref, ScanAction action, ShipmentDetail s) async {
+  // The AWB finds the shipment on the next screen; people are shown the shipment no.
   final no = s.trackingNumber.isNotEmpty ? s.trackingNumber : s.number;
   String at(String path, String key) => Uri(path: path, queryParameters: {key: no}).toString();
   switch (action) {
     case ScanAction.deliver:
       await context.push(Uri(path: '/pod', queryParameters: {'shipmentId': s.id}).toString());
     case ScanAction.notDelivered:
-      await recordFailedDelivery(context, ref, shipmentId: s.id, shipmentNo: no);
+      await recordFailedDelivery(context, ref, shipmentId: s.id, shipmentNo: s.number);
     case ScanAction.takeOnMyDrs:
       await context.push(at('/drs/self', 'add'));
     case ScanAction.addToDrs:
@@ -134,7 +135,8 @@ class _ScanResultSheetState extends ConsumerState<_ScanResultSheet> {
                   padding: EdgeInsets.all(20),
                   child: Center(child: CircularProgressIndicator()),
                 ),
-                Text('Looking up ${widget.code}…', textAlign: TextAlign.center),
+                // The barcode carries the AWB; the shipment no. shows once it is found.
+                const Text('Looking up the shipment…', textAlign: TextAlign.center),
               ],
             },
             const SizedBox(height: 6),
