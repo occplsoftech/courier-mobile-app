@@ -31,7 +31,7 @@ class DocumentService {
     await rootBundle.load('assets/fonts/Roboto-Bold.ttf'),
   );
 
-  String get _user => _ref.read(sessionProvider)?.displayName ?? 'Courier Pro';
+  String get _user => _ref.read(sessionProvider)?.displayName ?? 'Saarthi';
 
   Future<Letterhead> _letterhead() async {
     final fallback = Letterhead(name: _ref.read(sessionProvider)?.companyName ?? 'Courier');

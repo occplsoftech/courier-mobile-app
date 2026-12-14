@@ -164,7 +164,7 @@ class AppDrawer extends ConsumerWidget {
                   Container(
                     padding: const EdgeInsets.fromLTRB(14, 18, 14, 18),
                     decoration: const BoxDecoration(gradient: brandGradient),
-                    child: _Brand(name: session?.companyName ?? 'Courier Pro', logoUrl: session?.companyLogo),
+                    child: _Brand(name: session?.companyName ?? 'Saarthi', logoUrl: session?.companyLogo),
                   ),
                   Expanded(
                     child: Padding(

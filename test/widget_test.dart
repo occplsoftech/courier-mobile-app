@@ -38,6 +38,15 @@ void main() {
     expect(find.text('Sign in with your branch account'), findsOneWidget);
   });
 
+  testWidgets('the app is called Saarthi', (tester) async {
+    await tester.pumpWidget(app(FakeAdapter((_) async => (status: 500, body: null))));
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).title, 'Saarthi');
+    expect(find.text('Saarthi'), findsOneWidget, reason: 'login screen heading');
+    expect(find.textContaining('Courier Pro'), findsNothing);
+  });
+
   testWidgets('login validates fields, then shows the server error', (tester) async {
     await tester.pumpWidget(app(FakeAdapter((_) async => (status: 401, body: errorBody('Invalid email or password')))));
     await tester.pumpAndSettle();

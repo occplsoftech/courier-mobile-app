@@ -271,7 +271,7 @@ Future<StampOverlay> drawStamp(PodStamp stamp) async {
   final textHeight = lines.fold(0.0, (h, l) => h + l.height);
   final panelHeight = math.max(_mapBox, textHeight + 2 * pad);
 
-  final name = _text('Courier Pro', 28, 400);
+  final name = _text('Saarthi', 28, 400);
   final icon = TextPainter(
     text: TextSpan(
       text: String.fromCharCode(Icons.photo_camera.codePoint),
