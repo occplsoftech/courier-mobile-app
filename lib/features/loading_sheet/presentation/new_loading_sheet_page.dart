@@ -135,9 +135,17 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
       final detail = await ref.read(shipmentRepositoryProvider).byAwb(awb);
       if (!mounted) return;
       final s = ShipmentSummary.fromJson(detail.raw);
-      final reason =
-          loadingIneligibility(s, branchId: _branchId, mode: _mode, destinationId: _destinationId) ??
-          'Not in the eligible list for this destination.';
+      final why = loadingIneligibility(s, branchId: _branchId, mode: _mode, destinationId: _destinationId);
+      if (why == null && _destinationId != null && !_eligible.any((e) => e.id == s.id)) {
+        // Loadable but not in the list: booked after the list was loaded. Add it rather than refuse it.
+        setState(() {
+          _eligible = [..._eligible, s];
+          _selected.add(s.id);
+        });
+        showSuccess(context, '${s.number} added.');
+        return;
+      }
+      final reason = why ?? 'Not in the eligible list for this destination.';
       showFailure(context, ApiException(ApiErrorKind.validation, '${s.number} cannot be loaded: $reason'));
     } on ApiException catch (e) {
       if (!mounted) return;
