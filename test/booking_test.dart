@@ -8,6 +8,7 @@ import 'package:branch_ops/core/network/auth_interceptor.dart';
 import 'package:branch_ops/core/storage/secure_store.dart';
 import 'package:branch_ops/features/auth/application/auth_controller.dart';
 import 'package:branch_ops/features/booking/application/booking_draft.dart';
+import 'package:branch_ops/features/booking/presentation/booking_page.dart';
 import 'package:branch_ops/features/booking/data/booking_repository.dart';
 import 'package:branch_ops/features/booking/data/party_text.dart';
 import 'package:branch_ops/features/booking/presentation/photo_details.dart';
@@ -159,6 +160,8 @@ void main() {
     late List<RequestOptions> previews;
     late List<RequestOptions> estimates;
     late List<RequestOptions> links;
+    late List<RequestOptions> serviceChecks;
+    var unserviceable = false;
     var keyReused = false;
 
     Future<FakeResponse> server(RequestOptions r, {required bool timeoutOnCreate, bool oldServer = false}) async {
@@ -173,6 +176,8 @@ void main() {
             body: ok({
               'content': [
                 {'id': 'svc-1', 'code': 'STD', 'name': 'Standard'},
+                {'id': 'svc-2', 'code': 'AIR', 'name': 'Air'},
+                {'id': 'svc-3', 'code': 'EXP', 'name': 'Express'},
               ],
             }),
           );
@@ -223,9 +228,27 @@ void main() {
           );
         case '/api/v1/district-level-freight/calculate':
           estimates.add(r);
+          return switch ((r.data as Map)['serviceTypeId']) {
+            // No rate card for Air to this destination: left out of the modes.
+            'svc-2' => (status: 422, body: errorBody('Rate card has no AIR rate to zone SATARA.')),
+            'svc-3' => (
+              status: 200,
+              body: ok({'destinationCityName': 'Satara', 'totalFreight': 600, 'tatHours': 24, 'odaApplicable': false}),
+            ),
+            _ => (
+              status: 200,
+              body: ok({'destinationCityName': 'Satara', 'totalFreight': 420, 'tatHours': 72, 'odaApplicable': false}),
+            ),
+          };
+        case '/api/v1/serviceability/check':
+          serviceChecks.add(r);
           return (
             status: 200,
-            body: ok({'destinationCityName': 'Satara', 'totalFreight': 420, 'odaApplicable': false}),
+            body: ok(
+              unserviceable
+                  ? {'serviceable': false, 'message': 'Service unavailable: area Satara City is not served.'}
+                  : {'serviceable': true, 'cityName': 'Satara'},
+            ),
           );
         case '/api/v1/pricing/calculate':
           return (
@@ -286,6 +309,7 @@ void main() {
       WidgetTester tester, {
       required bool timeoutOnCreate,
       bool oldServer = false,
+      bool notServed = false,
       List<TextLine> photo = const [],
     }) async {
       creates = [];
@@ -293,6 +317,8 @@ void main() {
       previews = [];
       estimates = [];
       links = [];
+      serviceChecks = [];
+      unserviceable = notServed;
       tester.view.physicalSize = const Size(400, 900);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -313,6 +339,7 @@ void main() {
             photoPathProvider.overrideWithValue((_) async => 'photo.jpg'),
             photoImageProvider.overrideWithValue((_) async => _testImage(400, 300)),
             photoTextProvider.overrideWithValue((_) async => photo),
+            bookingScannerProvider.overrideWithValue((_) async => ' dkt-7788 '),
           ],
           child: const BranchOpsApp(),
         ),
@@ -395,11 +422,13 @@ void main() {
       await goToReview(tester);
 
       expect(find.text('Estimate'), findsOneWidget);
-      final weight = (estimates.last.data as Map<String, dynamic>)['chargeableWeight'] as num;
+      final weight =
+          (estimates.where((r) => (r.data as Map)['serviceTypeId'] == 'svc-1').last.data as Map)['chargeableWeight']
+              as num;
       // Without these the server skips the cash rate card and asks for District Level Freight.
-      expect((estimates.last.data as Map)['serviceTypeId'], 'svc-1');
-      expect((estimates.last.data as Map)['packageTypeId'], 'pkg-non');
-      expect((estimates.last.data as Map)['originPincode'], isNotNull);
+      final std = estimates.where((r) => (r.data as Map)['serviceTypeId'] == 'svc-1').last.data as Map;
+      expect(std['packageTypeId'], 'pkg-non');
+      expect(std['originPincode'], isNotNull);
       expect(weight, lessThan(15), reason: 'the server no longer bills the company minimum weight');
       expect(find.text('₹420.00'), findsOneWidget, reason: 'freight from District Level Freight');
       expect(find.text('Net amount'), findsNothing, reason: 'no client-side total');
@@ -543,8 +572,8 @@ void main() {
       final d = container.read(bookingDraftProvider);
       expect(d.serviceTypeId, 'svc-1');
       expect(d.paymentModeId, 'pay-1', reason: 'PAID mode preferred');
-      expect(find.text('Standard (STD)'), findsOneWidget);
-      expect(find.text('Paid (PAID)'), findsOneWidget);
+      expect(find.text('STANDARD'), findsOneWidget);
+      expect(find.text('Paid'), findsOneWidget);
       expect(find.text('Server price'), findsOneWidget, reason: 'charges load without picking anything');
     });
 
@@ -562,9 +591,8 @@ void main() {
       await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Non-Document (NDOC)'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Document (DOC)').last);
+      expect(find.byType(DropdownButtonFormField<String>), findsNothing, reason: 'buttons, as on the web');
+      await tester.tap(find.text('Document'));
       await tester.pumpAndSettle();
 
       expect(container.read(bookingDraftProvider).packageTypeId, 'pkg-doc');
@@ -578,9 +606,7 @@ void main() {
       final cod = find.widgetWithText(TextField, 'COD amount to collect (₹)');
       expect(cod, findsNothing, reason: 'Paid collects nothing at the door');
 
-      await tester.tap(find.text('Paid (PAID)'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('COD (COD)').last);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'COD'));
       await tester.pumpAndSettle();
       expect(cod, findsOneWidget);
       expect(find.text('Enter the COD amount to see charges.'), findsOneWidget);
@@ -622,6 +648,8 @@ void main() {
       await tester.pumpAndSettle();
 
       final oda = find.widgetWithText(TextField, 'ODA (₹)');
+      await tester.dragUntilVisible(oda, find.byType(ListView).hitTestable().first, const Offset(0, -300));
+      await tester.pumpAndSettle();
       expect(tester.widget<TextField>(oda).controller!.text, '120', reason: 'server ODA prefilled');
       expect(find.text('GST'), findsOneWidget);
       expect(find.text('₹30.00'), findsOneWidget);
@@ -711,6 +739,80 @@ void main() {
       final d = container.read(bookingDraftProvider);
       expect((d.senderName, d.pickupPincode), ('Patil Agro', '416001'));
       expect((d.receiverName, d.deliveryPincode), ('Om Textiles', '411030'));
+    });
+
+    testWidgets('modes of dispatch: only the ones priced for this destination, cheapest first, with rate and days', (
+      tester,
+    ) async {
+      final container = await openBooking(tester, timeoutOnCreate: false);
+      container.read(bookingDraftProvider.notifier).update((d) => d.copyWith(serviceTypeId: null));
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('STANDARD'), findsOneWidget);
+      expect(find.text('EXPRESS'), findsOneWidget);
+      expect(find.text('AIR'), findsNothing, reason: 'no rate to this destination: left out, as on the web');
+      expect(
+        tester.getTopLeft(find.text('STANDARD')).dy < tester.getTopLeft(find.text('EXPRESS')).dy,
+        isTrue,
+        reason: 'cheapest first',
+      );
+      expect(find.text('Rate ₹420'), findsOneWidget);
+      expect(find.text('3 days'), findsOneWidget);
+      expect(container.read(bookingDraftProvider).serviceTypeId, 'svc-1', reason: 'the cheapest is chosen');
+
+      await tester.tap(find.text('EXPRESS'));
+      await tester.pumpAndSettle();
+      expect(container.read(bookingDraftProvider).serviceTypeId, 'svc-3');
+      expect((previews.last.data as Map)['serviceTypeId'], 'svc-3');
+    });
+
+    testWidgets('serviceability is checked for the destination area; not serviceable stops the step', (tester) async {
+      await openBooking(tester, timeoutOnCreate: false);
+      expect(find.text('Serviceable · Satara'), findsOneWidget);
+      final q = serviceChecks.last.queryParameters;
+      expect(q['pincode'], '415001');
+      expect(q['areaId'], 'area-1');
+    });
+
+    testWidgets('not serviceable: the server reason shows and Next stays on the step', (tester) async {
+      await openBooking(tester, timeoutOnCreate: false, notServed: true);
+      expect(find.text('Service unavailable: area Satara City is not served.'), findsOneWidget);
+
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      expect(find.text('Server price'), findsNothing, reason: 'still on the Shipment step');
+    });
+
+    testWidgets('payment mode as buttons; a business customer books on the same screen with their mode', (
+      tester,
+    ) async {
+      final container = await openBooking(tester, timeoutOnCreate: false);
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ChoiceChip, 'Paid'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'Credit'), findsOneWidget);
+      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Paid')).selected, isTrue);
+
+      container
+          .read(bookingDraftProvider.notifier)
+          .update(
+            (d) => d.copyWith(businessCustomerId: 'bc-1', businessCustomerName: 'Acme Ltd', paymentModeId: 'pay-3'),
+          );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Acme Ltd'), findsWidgets);
+      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Credit')).selected, isTrue);
+      expect((previews.last.data as Map)['businessCustomerId'], 'bc-1');
+    });
+
+    testWidgets('shipment no. can be scanned from a pre-printed docket', (tester) async {
+      final container = await openBooking(tester, timeoutOnCreate: false);
+      container.read(bookingDraftProvider.notifier).update((d) => d.copyWith(manualShipmentNumber: ''));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Scan shipment no.'));
+      await tester.pumpAndSettle();
+      expect(find.text('DKT-7788'), findsOneWidget);
+      expect(container.read(bookingDraftProvider).manualShipmentNumber, 'DKT-7788');
     });
 
     testWidgets('missing fields stop the first step', (tester) async {

@@ -5,6 +5,7 @@ import '../../../core/format.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/network/api_response.dart';
+import '../../masters/data/masters.dart';
 import '../../shipments/data/shipment_models.dart';
 import '../application/booking_draft.dart';
 
@@ -138,6 +139,48 @@ Map<String, dynamic> previewBody(BookingDraft draft, String branchId) => {
 
 final bookingRepositoryProvider = Provider<BookingRepository>((ref) => BookingRepository(ref.watch(apiClientProvider)));
 
+/// `GET /serviceability/check`: can this destination pincode and area be booked (web booking, step 1).
+class ServiceabilityCheck {
+  const ServiceabilityCheck({required this.serviceable, this.message, this.cityName});
+
+  final bool serviceable;
+  final String? message;
+  final String? cityName;
+
+  factory ServiceabilityCheck.fromJson(Map<String, dynamic> j) => ServiceabilityCheck(
+    serviceable: j['serviceable'] != false,
+    message: jStr(j['message']),
+    cityName: jStr(j['cityName']),
+  );
+}
+
+/// One mode of dispatch (service type) priced for the destination, as the web booking lists them.
+class ModeRate {
+  const ModeRate({required this.serviceTypeId, required this.name, required this.freight, this.days});
+
+  final String serviceTypeId;
+  final String name;
+  final num freight;
+
+  /// Time to deliver, from the server's TAT hours.
+  final int? days;
+}
+
+/// District Level Freight body for [draft] priced as [serviceTypeId]: what booking charges as freight.
+Map<String, dynamic> freightBody(BookingDraft draft, String branchId, String? serviceTypeId) => {
+  'bookingBranchId': branchId,
+  'destinationPincode': draft.deliveryPincode,
+  'destinationAreaId': draft.destinationAreaId,
+  'chargeableWeight': draft.estimateChargeableWeight,
+  'businessCustomerId': draft.businessCustomerId,
+  'declaredValue': draft.declaredValue,
+  // The rate card is chosen by service and package type, from the sender's pincode.
+  'serviceTypeId': serviceTypeId,
+  'packageTypeId': draft.packageTypeId,
+  'numberOfPackages': draft.packageCount,
+  'originPincode': draft.pickupPincode.trim().isEmpty ? null : draft.pickupPincode.trim(),
+};
+
 class BookingRepository {
   BookingRepository(this._api);
 
@@ -181,19 +224,7 @@ class BookingRepository {
     final results = await Future.wait([
       _api.post(
         '/api/v1/district-level-freight/calculate',
-        body: {
-          'bookingBranchId': branchId,
-          'destinationPincode': draft.deliveryPincode,
-          'destinationAreaId': draft.destinationAreaId,
-          'chargeableWeight': weight,
-          'businessCustomerId': draft.businessCustomerId,
-          'declaredValue': draft.declaredValue,
-          // The rate card is chosen by service and package type, from the sender's pincode.
-          'serviceTypeId': draft.serviceTypeId,
-          'packageTypeId': draft.packageTypeId,
-          'numberOfPackages': draft.packageCount,
-          'originPincode': draft.pickupPincode.trim().isEmpty ? null : draft.pickupPincode.trim(),
-        },
+        body: freightBody(draft, branchId, draft.serviceTypeId),
         parse: jMap,
       ),
       _api.post(
@@ -235,6 +266,46 @@ class BookingRepository {
         adjustments: engine.adjustments,
       ),
     );
+  }
+
+  Future<ServiceabilityCheck> serviceability({required String pincode, required String areaId, String? branchId}) =>
+      _api.get(
+        '/api/v1/serviceability/check',
+        query: {'pincode': pincode, 'areaId': areaId, 'branchId': ?branchId},
+        parse: (d) => ServiceabilityCheck.fromJson(jMap(d)),
+      );
+
+  /// Every service type priced for the destination, as the web lists the modes of dispatch: only those with charges
+  /// set up (a refused one is left out), cheapest first. Fails only when no mode could be asked at all (offline).
+  Future<List<ModeRate>> modeRates(
+    BookingDraft draft, {
+    required String branchId,
+    required List<Option> services,
+  }) async {
+    Object? offline;
+    final rates = await Future.wait([
+      for (final svc in services)
+        _api
+            .post('/api/v1/district-level-freight/calculate', body: freightBody(draft, branchId, svc.id), parse: jMap)
+            .then<ModeRate?>((r) {
+              final freight = jNum(r['totalFreight']);
+              if (freight == null || freight <= 0) return null;
+              final hours = jNum(r['tatHours']);
+              return ModeRate(
+                serviceTypeId: svc.id,
+                name: svc.name,
+                freight: freight,
+                days: hours == null || hours <= 0 ? null : (hours / 24).ceil(),
+              );
+            })
+            .catchError((Object e) {
+              if (e is ApiException && (e.kind == ApiErrorKind.network || e.kind == ApiErrorKind.timeout)) offline = e;
+              return null;
+            }),
+    ]);
+    final priced = rates.whereType<ModeRate>().toList()..sort((a, b) => a.freight.compareTo(b.freight));
+    if (priced.isEmpty && offline != null) throw offline!;
+    return priced;
   }
 
   /// A repeat with the same [requestKey] returns the first shipment. Servers before V235 ignore the
