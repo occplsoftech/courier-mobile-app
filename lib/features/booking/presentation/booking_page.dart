@@ -11,6 +11,7 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/ui.dart';
 import '../../../core/widgets/result_animation.dart';
+import '../../../core/widgets/scanner_page.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../masters/data/masters.dart';
@@ -79,7 +80,15 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     final packagesValid = _step != _stepShipment || (_packagesForm.currentState?.validate() ?? true);
     if (!valid || !packagesValid) return;
     if (_step == _stepCharges && (_draft.serviceTypeId == null || _draft.paymentModeId == null)) {
-      showFailure(context, const ApiException(ApiErrorKind.validation, 'Choose service type and payment mode.'));
+      showFailure(
+        context,
+        const ApiException(ApiErrorKind.validation, 'Choose the mode of dispatch and payment mode.'),
+      );
+      return;
+    }
+    final served = _step == _stepShipment ? _serviceability(_draft)?.value : null;
+    if (served != null && !served.serviceable) {
+      showFailure(context, ApiException(ApiErrorKind.validation, served.message ?? _notServed));
       return;
     }
     if (_step == _stepCharges && _codAmountMissing(_draft, ref.read(paymentModesProvider).value)) {
@@ -260,17 +269,36 @@ class _BookingPageState extends ConsumerState<BookingPage> {
           _draft.manualShipmentNumber,
           (v) => _update((x) => x.copyWith(manualShipmentNumber: v)),
         ),
-        decoration: const InputDecoration(
+        decoration: InputDecoration(
           labelText: 'Shipment No. (optional)',
           hintText: 'Leave blank to auto-generate',
           helperText: 'Blank: generated automatically when booked',
-          prefixIcon: Icon(Icons.edit_outlined),
+          prefixIcon: const Icon(Icons.edit_outlined),
+          // A pre-printed docket: scan its barcode instead of typing it.
+          suffixIcon: IconButton(
+            tooltip: 'Scan shipment no.',
+            icon: const Icon(Icons.qr_code_scanner),
+            onPressed: _scanShipmentNumber,
+          ),
         ),
         textCapitalization: TextCapitalization.characters,
         inputFormatters: [LengthLimitingTextInputFormatter(30)],
       ),
     ],
   );
+
+  Future<void> _scanShipmentNumber() async {
+    final code = (await ref.read(bookingScannerProvider)(context))?.trim().toUpperCase();
+    if (code == null || code.isEmpty || !mounted) return;
+    _controllers['manualShipmentNumber']?.text = code;
+  }
+
+  /// The server's answer for the destination area picked, null until there is one to ask about.
+  AsyncValue<ServiceabilityCheck>? _serviceability(BookingDraft d) {
+    final areaId = d.destinationAreaId;
+    if (!_isPincode(d.deliveryPincode) || areaId == null) return null;
+    return ref.read(_serviceabilityProvider((d.deliveryPincode, areaId, ref.read(sessionProvider)?.operatingBranchId)));
+  }
 
   /// On the first step too, because the photo also gives the pincode asked for here.
   Widget _photoCard() => SectionCard(
@@ -475,6 +503,12 @@ class _BookingPageState extends ConsumerState<BookingPage> {
               ),
               _ => const LinearProgressIndicator(),
             },
+          if (_isPincode(pincode) && d.destinationAreaId != null)
+            _ServiceabilityLine(
+              ref.watch(
+                _serviceabilityProvider((pincode, d.destinationAreaId!, ref.read(sessionProvider)?.operatingBranchId)),
+              ),
+            ),
           const _Section('Delivery type'),
           SegmentedButton<String>(
             segments: const [
@@ -605,6 +639,79 @@ final _areasProvider = FutureProvider.autoDispose.family<List<PincodeArea>, Stri
   (ref, pincode) => ref.watch(mastersRepositoryProvider).pincodeAreas(pincode),
 );
 
+/// Scans a pre-printed docket's shipment no. (camera); a provider so tests can answer without one.
+final bookingScannerProvider = Provider<Future<String?> Function(BuildContext context)>(
+  (ref) =>
+      (context) => ScannerPage.scan(context, title: 'Scan shipment no.', typing: true),
+);
+
+const _notServed = 'Delivery is not available to this area.';
+
+/// Web booking step 1: is the destination pincode and area served. Keyed (pincode, area, booking branch).
+final _serviceabilityProvider = FutureProvider.autoDispose.family<ServiceabilityCheck, (String, String, String?)>(
+  (ref, k) => ref.watch(bookingRepositoryProvider).serviceability(pincode: k.$1, areaId: k.$2, branchId: k.$3),
+);
+
+/// "Serviceable · Satara" or the server's reason. A failed check stops nothing: booking checks again.
+class _ServiceabilityLine extends StatelessWidget {
+  const _ServiceabilityLine(this.check);
+
+  final AsyncValue<ServiceabilityCheck> check;
+
+  @override
+  Widget build(BuildContext context) {
+    final (icon, color, text) = switch (check) {
+      AsyncData(:final value) when value.serviceable => (
+        Icons.check_circle,
+        AppColors.green,
+        value.cityName == null ? 'Serviceable' : 'Serviceable · ${value.cityName}',
+      ),
+      AsyncData(:final value) => (Icons.block, AppColors.danger, value.message ?? _notServed),
+      AsyncLoading() => (Icons.hourglass_empty, AppColors.textSecondary, 'Checking serviceability…'),
+      _ => (null, null, null),
+    };
+    if (text == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(color: color, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The modes priced for one booking: keyed by the freight body without the service, so choosing a mode does not
+/// ask again.
+class _RatesArgs {
+  _RatesArgs(this.draft, this.branchId, this.services)
+    : key = '${jsonEncode(freightBody(draft, branchId, null))}|${services.map((s) => s.id).join(',')}';
+
+  final BookingDraft draft;
+  final String branchId;
+  final List<Option> services;
+  final String key;
+
+  @override
+  bool operator ==(Object other) => other is _RatesArgs && other.key == key;
+
+  @override
+  int get hashCode => key.hashCode;
+}
+
+final _modeRatesProvider = FutureProvider.autoDispose.family<List<ModeRate>, _RatesArgs>(
+  (ref, a) => ref.watch(bookingRepositoryProvider).modeRates(a.draft, branchId: a.branchId, services: a.services),
+);
+
 // ------------------------------------------------------------------ review
 
 /// One server price check shared by the charges and summary steps. Keyed by the
@@ -655,29 +762,34 @@ class _ChargesStep extends ConsumerWidget {
       padding: const EdgeInsets.all(16),
       children: [
         SectionCard(
-          title: 'Service & payment',
-          icon: Icons.tune,
+          title: 'Package type',
+          icon: Icons.inventory_2_outlined,
+          color: AppColors.indigo,
+          // The rate card (cash, or the business customer's) is priced per package type: Document or Parcel, as on
+          // the web.
+          children: [_PackageTypeButtons(draft: d)],
+        ),
+        const SizedBox(height: 12),
+        SectionCard(
+          title: 'Mode of dispatch',
+          icon: Icons.local_shipping_outlined,
+          color: AppColors.indigo,
+          children: [_ModesOfDispatch(draft: d)],
+        ),
+        const SizedBox(height: 12),
+        SectionCard(
+          title: 'Payment',
+          icon: Icons.payments_outlined,
           color: AppColors.indigo,
           children: [
-            _OptionDropdown(
-              label: 'Service type',
-              options: ref.watch(serviceTypesProvider),
-              value: d.serviceTypeId,
-              onRetry: () => ref.invalidate(serviceTypesProvider),
-              onChanged: (v) => ref.read(bookingDraftProvider.notifier).update((x) => x.copyWith(serviceTypeId: v)),
-            ),
-            const SizedBox(height: 12),
-            // The rate card (cash, or the business customer's) is priced per package type.
-            _OptionDropdown(
-              label: 'Package type',
-              options: ref.watch(packageTypesProvider),
-              value: d.packageTypeId,
-              onRetry: () => ref.invalidate(packageTypesProvider),
-              onChanged: (v) => ref.read(bookingDraftProvider.notifier).update((x) => x.copyWith(packageTypeId: v)),
-            ),
-            const SizedBox(height: 12),
-            _OptionDropdown(
-              label: 'Payment mode',
+            if (d.businessCustomerName != null) ...[
+              Text(
+                'Business customer: ${d.businessCustomerName}. Their rates apply.',
+                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 8),
+            ],
+            _PaymentButtons(
               options: ref.watch(paymentModesProvider),
               value: d.paymentModeId,
               onRetry: () => ref.invalidate(paymentModesProvider),
@@ -706,7 +818,7 @@ class _ChargesStep extends ConsumerWidget {
             child: Text(
               _codAmountMissing(d, modes)
                   ? 'Enter the COD amount to see charges.'
-                  : 'Choose service type and payment mode to see charges.',
+                  : 'Choose the mode of dispatch and payment mode to see charges.',
             ),
           )
         else
@@ -719,27 +831,21 @@ class _ChargesStep extends ConsumerWidget {
   }
 }
 
-/// Same defaults as the web booking form: the first service type, and the
-/// PAID payment mode (else the first one). Only fills an empty choice.
+/// Same defaults as the web booking form: a parcel, and the PAID payment mode (else the first one). The mode of
+/// dispatch is the cheapest priced one ([_ModesOfDispatch]). Only fills an empty choice.
 void _selectDefaults(WidgetRef ref, BookingDraft d) {
-  final services = ref.watch(serviceTypesProvider).value;
   final payments = ref.watch(paymentModesProvider).value;
-  final service = d.serviceTypeId == null ? services?.firstOrNull?.id : null;
   final types = ref.watch(packageTypesProvider).value;
   final packageType = d.packageTypeId == null && types != null ? packageTypeFor(types, document: false) : null;
   final payment = d.paymentModeId == null
       ? (payments?.where((m) => m.code.toUpperCase() == 'PAID').firstOrNull ?? payments?.firstOrNull)?.id
       : null;
-  if (service == null && payment == null && packageType == null) return;
+  if (payment == null && packageType == null) return;
   WidgetsBinding.instance.addPostFrameCallback((_) {
     ref
         .read(bookingDraftProvider.notifier)
         .update(
-          (x) => x.copyWith(
-            serviceTypeId: x.serviceTypeId ?? service,
-            paymentModeId: x.paymentModeId ?? payment,
-            packageTypeId: x.packageTypeId ?? packageType,
-          ),
+          (x) => x.copyWith(paymentModeId: x.paymentModeId ?? payment, packageTypeId: x.packageTypeId ?? packageType),
         );
   });
 }
@@ -1832,32 +1938,157 @@ class _NumberField extends StatelessWidget {
   );
 }
 
-class _OptionDropdown extends StatelessWidget {
-  const _OptionDropdown({
-    required this.label,
-    required this.options,
-    required this.value,
-    required this.onChanged,
-    required this.onRetry,
-  });
+/// Document / Parcel buttons, as on the web; each is the company's matching Package Type.
+class _PackageTypeButtons extends ConsumerWidget {
+  const _PackageTypeButtons({required this.draft});
 
-  final String label;
+  final BookingDraft draft;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final types = ref.watch(packageTypesProvider);
+    return switch (types) {
+      AsyncData(value: final list) => SegmentedButton<bool>(
+        segments: const [
+          ButtonSegment(value: true, label: Text('Document'), icon: Icon(Icons.description_outlined)),
+          ButtonSegment(value: false, label: Text('Parcel'), icon: Icon(Icons.inventory_2_outlined)),
+        ],
+        selected: {draft.packageTypeId != null && draft.packageTypeId == packageTypeFor(list, document: true)},
+        onSelectionChanged: (s) => ref
+            .read(bookingDraftProvider.notifier)
+            .update((x) => x.copyWith(packageTypeId: packageTypeFor(list, document: s.first))),
+      ),
+      AsyncError(:final error) => ErrorView(error: error, onRetry: () => ref.invalidate(packageTypesProvider)),
+      _ => const LinearProgressIndicator(),
+    };
+  }
+}
+
+/// The web's Mode of Dispatch: every service type priced for this destination and weight, cheapest first, with
+/// its rate and time to deliver. Modes with no charges set up are left out. The cheapest is chosen to start with.
+class _ModesOfDispatch extends ConsumerWidget {
+  const _ModesOfDispatch({required this.draft});
+
+  final BookingDraft draft;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final branchId = ref.read(sessionProvider)?.operatingBranchId;
+    final services = ref.watch(serviceTypesProvider);
+    if (services case AsyncError(:final error)) {
+      return ErrorView(error: error, onRetry: () => ref.invalidate(serviceTypesProvider));
+    }
+    final list = services.value;
+    if (list == null || branchId == null) return const LinearProgressIndicator();
+    final args = _RatesArgs(draft, branchId, list);
+    final rates = ref.watch(_modeRatesProvider(args));
+    void choose(String? id) => ref.read(bookingDraftProvider.notifier).update((x) => x.copyWith(serviceTypeId: id));
+    return switch (rates) {
+      AsyncData(value: final modes) => () {
+        final keep = modes.any((m) => m.serviceTypeId == draft.serviceTypeId);
+        final pick = modes.isEmpty ? null : modes.first.serviceTypeId;
+        if (!keep && draft.serviceTypeId != pick) WidgetsBinding.instance.addPostFrameCallback((_) => choose(pick));
+        if (modes.isEmpty) {
+          return const Text(
+            'No delivery mode has charges set up for this destination and weight.',
+            style: TextStyle(color: AppColors.danger),
+          );
+        }
+        return Column(
+          children: [
+            for (final m in modes)
+              _ModeTile(
+                mode: m,
+                selected: m.serviceTypeId == draft.serviceTypeId,
+                onTap: () => choose(m.serviceTypeId),
+              ),
+          ],
+        );
+      }(),
+      AsyncError(:final error) => ErrorView(error: error, onRetry: () => ref.invalidate(_modeRatesProvider(args))),
+      _ => const Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Getting rates for every mode…', style: TextStyle(color: AppColors.textSecondary)),
+          SizedBox(height: 8),
+          LinearProgressIndicator(),
+        ],
+      ),
+    };
+  }
+}
+
+class _ModeTile extends StatelessWidget {
+  const _ModeTile({required this.mode, required this.selected, required this.onTap});
+
+  final ModeRate mode;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final days = mode.days;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: selected ? AppColors.indigo.withValues(alpha: 0.08) : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: selected ? AppColors.indigo : AppColors.border, width: selected ? 1.5 : 1),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                Icon(
+                  selected ? Icons.radio_button_checked : Icons.radio_button_off,
+                  color: selected ? AppColors.indigo : AppColors.textSecondary,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(mode.name.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                      if (days != null)
+                        Text(
+                          days == 1 ? '1 day' : '$days days',
+                          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                        ),
+                    ],
+                  ),
+                ),
+                Text('Rate ₹${mode.freight.round()}', style: const TextStyle(fontWeight: FontWeight.w600)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Payment mode as buttons, as on the web's Payment section.
+class _PaymentButtons extends StatelessWidget {
+  const _PaymentButtons({required this.options, required this.value, required this.onChanged, required this.onRetry});
+
   final AsyncValue<List<Option>> options;
   final String? value;
-  final void Function(String? id) onChanged;
+  final void Function(String id) onChanged;
   final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) => switch (options) {
-    AsyncData(value: final list) => DropdownButtonFormField<String>(
-      // Keyed on the value: a form field reads initialValue once, so a value set
-      // from outside (default selection, business customer) needs a rebuild.
-      key: ValueKey('$label-$value'),
-      initialValue: list.any((o) => o.id == value) ? value : null,
-      isExpanded: true,
-      decoration: InputDecoration(labelText: label),
-      items: [for (final o in list) DropdownMenuItem(value: o.id, child: Text(o.label))],
-      onChanged: onChanged,
+    AsyncData(value: final list) => Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final o in list)
+          ChoiceChip(label: Text(o.name), selected: o.id == value, onSelected: (_) => onChanged(o.id)),
+      ],
     ),
     AsyncError(:final error) => ErrorView(error: error, onRetry: onRetry),
     _ => const LinearProgressIndicator(),
