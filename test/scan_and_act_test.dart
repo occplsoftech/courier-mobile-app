@@ -22,6 +22,7 @@ void main() {
   late bool offline;
   late List<String> asked;
   late bool badCheck;
+  late bool slow;
 
   Map<String, dynamic> shipment(String awb) => {
     'id': 's-$awb',
@@ -39,6 +40,7 @@ void main() {
       throw DioException.connectionError(requestOptions: r, reason: 'down');
     }
     if (r.path.startsWith('/api/v1/shipments/track/')) {
+      if (slow) await Future<void>.delayed(const Duration(seconds: 1));
       final awb = r.path.split('/').last;
       if (!status.containsKey(awb)) return (status: 404, body: errorBody('Not found.'));
       return (status: 200, body: ok(shipment(awb)));
@@ -95,6 +97,7 @@ void main() {
     offline = false;
     asked = [];
     badCheck = false;
+    slow = false;
   });
 
   group('delivery boy', () {
@@ -117,6 +120,36 @@ void main() {
       await t.tap(find.text('Deliver'));
       await t.pumpAndSettle();
       expect(t.widget<PodPage>(find.byType(PodPage)).shipmentId, 's-AWB1');
+    });
+
+    testWidgets('while looking up a scan, the AWB from the barcode is not shown', (t) async {
+      status['AWB1'] = 'OUT_FOR_DELIVERY';
+      slow = true;
+      await rider(t);
+      codes.add('AWB1');
+      await t.tap(find.byTooltip('Scan a parcel'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
+      expect(find.text('Looking up the shipment…'), findsOneWidget);
+      expect(find.textContaining('AWB1'), findsNothing);
+      await t.pumpAndSettle();
+    });
+
+    testWidgets('Not delivered from a scan names the shipment no., not the AWB', (t) async {
+      status['AWB1'] = 'OUT_FOR_DELIVERY';
+      checks['AWB1'] = {'ok': false, 'mine': true, 'shipmentId': 's-AWB1', 'trackingNumber': 'AWB1'};
+      await rider(t);
+      await scan(t, 'AWB1');
+      await t.tap(find.text('Not delivered'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Other'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField).last, 'Gate locked');
+      await t.tap(find.text('Continue'));
+      await t.pumpAndSettle();
+      expect(find.text('Record failed delivery?'), findsOneWidget);
+      expect(find.textContaining('S-AWB1: Other'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'(^|\s)AWB1:')), findsNothing);
     });
 
     testWidgets('a free one at his branch: Take on my DRS', (t) async {
