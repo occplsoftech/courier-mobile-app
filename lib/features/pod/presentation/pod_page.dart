@@ -845,7 +845,8 @@ class _PodPageState extends ConsumerState<PodPage> {
       ),
       // Days after delivery the receiver is not there to sign.
       if (!podReady && !widget.afterDelivery) _signatureCard(),
-      if (s.status == 'OUT_FOR_DELIVERY' && _proof != null)
+      // After delivery too: the server takes them for the rider's own delivery of the last 7 days.
+      if ((s.status == 'OUT_FOR_DELIVERY' || widget.afterDelivery) && _proof != null)
         ProofPhotosSection(
           key: ValueKey(_proof),
           controller: _proof!,
