@@ -338,7 +338,12 @@ void main() {
   });
 
   group('new DRS: scanning a parcel not in-scanned yet', () {
-    Future<List<RequestOptions>> pumpScan(WidgetTester tester, String status, {bool inScanOk = true}) async {
+    Future<List<RequestOptions>> pumpScan(
+      WidgetTester tester,
+      String status, {
+      bool inScanOk = true,
+      Map<String, dynamic> extra = const {},
+    }) async {
       final calls = <RequestOptions>[];
       var received = false;
       Map<String, dynamic> row(String st) => {
@@ -347,6 +352,7 @@ void main() {
         'trackingNumber': 'AWB9',
         'status': st,
         'receiverName': 'Neha',
+        ...extra,
       };
       final container = await pumpSignedInApp(tester, permissions: _perms, (r) async {
         calls.add(r);
@@ -403,6 +409,27 @@ void main() {
       expect(inScans(calls), hasLength(1));
       expect(find.textContaining('Delivery branch is Nashik'), findsOneWidget);
       expect(find.text('Generate DRS (1)'), findsNothing);
+    });
+
+    testWidgets('booked here for a local address: added for local delivery, no manifest or in-scan', (tester) async {
+      final calls = await pumpScan(
+        tester,
+        'BOOKED',
+        extra: {'bookingBranchId': 'branch-1', 'currentLocationId': 'branch-1'},
+      );
+      expect(inScans(calls), isEmpty);
+      expect(find.text('B9 added (local delivery).'), findsOneWidget);
+      expect(find.text('Generate DRS (1)'), findsOneWidget);
+    });
+
+    testWidgets('booked at another branch: still says it is not dispatched', (tester) async {
+      final calls = await pumpScan(
+        tester,
+        'BOOKED',
+        extra: {'bookingBranchId': 'branch-2', 'currentLocationId': 'branch-2'},
+      );
+      expect(inScans(calls), isEmpty);
+      expect(find.textContaining('not dispatched yet'), findsOneWidget);
     });
 
     testWidgets('not dispatched by the sending branch: no in-scan, says why', (tester) async {

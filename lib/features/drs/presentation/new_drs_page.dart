@@ -93,13 +93,28 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
       ApiErrorKind.validation,
       '$awb is not waiting for delivery here. Receive it first, or check the shipment no.',
     );
-    if (_source != DrsSource.branch || !ref.read(quickScanAccessProvider).inScan) {
+    if (_source != DrsSource.branch) {
       showFailure(context, notHere);
       return;
     }
     try {
-      final found = ShipmentSummary.fromJson((await ref.read(shipmentRepositoryProvider).byAwb(awb)).raw);
+      final detail = await ref.read(shipmentRepositoryProvider).byAwb(awb);
       if (!mounted) return;
+      final found = ShipmentSummary.fromJson(detail.raw);
+      if (localAtBookingBranch(found, bookingBranchId: detail.bookingBranchId, branchId: _branchId)) {
+        // Booked here for a local address: this branch delivers it itself, no manifest or in-scan.
+        setState(() {
+          if (!_list.any((x) => x.id == found.id)) _list = [..._list, found];
+          _ready = Future.value(_list);
+          _selected.add(found.id);
+        });
+        showSuccess(context, '${found.number} added (local delivery).');
+        return;
+      }
+      if (!ref.read(quickScanAccessProvider).inScan) {
+        showFailure(context, notHere);
+        return;
+      }
       if (!_inScannable(found.status)) {
         showFailure(
           context,
@@ -577,4 +592,16 @@ class _ResultPage extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Booked at [branchId] and still there, not on a manifest or routed elsewhere: the booking branch may deliver it
+/// itself on a DRS. Same rule as the server's out-for-delivery.
+bool localAtBookingBranch(ShipmentSummary s, {required String? bookingBranchId, required String branchId}) {
+  bool hereOrUnset(String? id) => id == null || id == branchId;
+  return bookingBranchId == branchId &&
+      (s.status == 'BOOKED' || s.status == 'READY_FOR_MANIFEST') &&
+      s.manifestId == null &&
+      hereOrUnset(s.currentLocationId) &&
+      hereOrUnset(s.deliveryBranchId) &&
+      hereOrUnset(s.nextLocationId);
 }
