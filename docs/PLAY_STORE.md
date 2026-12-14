@@ -1,11 +1,11 @@
-# Play Store release: Courier Pro
+# Play Store release: Saarthi
 
 Answers for each Play Console section. Keep them in step with the app and with the
 privacy policy page; if the app starts using new data or permissions, update all three.
 
 | Item | Value |
 |---|---|
-| App name | Courier Pro |
+| App name | Saarthi |
 | Package | `com.softech.branch_ops` (permanent once uploaded) |
 | Developer | OCCPL Softech Private Limited |
 | Support email | support@occplsoftech.com |
@@ -61,7 +61,7 @@ All features need a sign-in, so give the reviewers a working account.
 
 - Choose "All or some functionality is restricted".
 - Instructions:
-  > Courier Pro is for the branch staff of courier companies. Accounts are created by the
+  > Saarthi is for the branch staff of courier companies. Accounts are created by the
   > company; there is no sign-up. Sign in with the details below. The account is a
   > branch operator at a demo branch with sample shipments.
 - Username / password: a dedicated **reviewer** account on prod (operator role, demo
@@ -176,7 +176,7 @@ No background-location, contacts, SMS or call log permissions.
 
 **Full description**
 
-> Courier Pro is the branch operations app for courier companies that run on OCCPL Softech's
+> Saarthi is the branch operations app for courier companies that run on OCCPL Softech's
 > courier management software. It is for branch staff: your company creates your account.
 >
 > - Book shipments with server-calculated charges, GST and ODA, and print labels

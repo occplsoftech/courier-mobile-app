@@ -12,7 +12,7 @@ class BranchOpsApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(podResumeProvider);
     return MaterialApp.router(
-      title: 'Courier Pro',
+      title: 'Saarthi',
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: rootMessengerKey,
       theme: AppTheme.light(),

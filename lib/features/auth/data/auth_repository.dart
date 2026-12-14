@@ -27,7 +27,7 @@ class AuthRepository {
       'password': password,
       'rememberMe': true,
       'deviceId': deviceId,
-      'deviceName': 'Courier Pro (Android)',
+      'deviceName': 'Saarthi (Android)',
       // Only at a first sign-in on a password someone else gave: the server sets this one in its place.
       'newPassword': ?newPassword,
     },

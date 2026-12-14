@@ -86,7 +86,7 @@ class _WalletRechargePageState extends ConsumerState<WalletRechargePage> {
         .read(paymentCheckoutProvider)
         .pay(
           order,
-          name: session?.companyName ?? 'Courier Pro',
+          name: session?.companyName ?? 'Saarthi',
           description: 'Wallet recharge · ${order.walletNumber}',
           email: session?.email,
         );

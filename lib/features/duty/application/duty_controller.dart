@@ -277,7 +277,7 @@ class DutyController extends Notifier<DutyState> {
       if (permission == LocationPermission.denied) permission = await gps.requestPermission();
       if (permission == LocationPermission.deniedForever) {
         return _fail(
-          'Duty not started: location permission is blocked. Allow location for Courier Pro in Settings, then try again.',
+          'Duty not started: location permission is blocked. Allow location for Saarthi in Settings, then try again.',
         );
       }
       if (!_granted(permission)) {
@@ -287,7 +287,7 @@ class DutyController extends Notifier<DutyState> {
       if (!await gps.requestNotificationPermission()) {
         return _fail(
           'Duty not started: allow notifications so you can see when your location is being shared. '
-          'If you were not asked, turn on notifications for Courier Pro in Settings, then try again.',
+          'If you were not asked, turn on notifications for Saarthi in Settings, then try again.',
         );
       }
       if (!ref.mounted) return;
