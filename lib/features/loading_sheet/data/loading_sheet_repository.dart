@@ -109,23 +109,27 @@ class LoadingSheetRepository {
 
   /// Shipments at [branchId] that can go on a sheet. For [LoadingMode.nextStop]
   /// pass [nextLocationId] to get only those headed there; for hub / branch mode
-  /// only shipments not yet routed to a delivery branch are returned.
+  /// only shipments not yet routed to a delivery branch are returned. Every page: a busy branch has more than one,
+  /// and the newest bookings (the ones being scanned) are on the last.
   Future<List<ShipmentSummary>> eligible({
     required String branchId,
     required LoadingMode mode,
     String? nextLocationId,
-  }) => _api.get(
-    '/api/v1/shipments',
-    query: {
-      'currentLocationId': branchId,
-      'status': loadableStatuses.toList(),
-      'flowType': 'STANDARD',
-      if (mode != LoadingMode.nextStop) 'unassignedDeliveryBranch': true,
-      if (mode == LoadingMode.nextStop && nextLocationId != null) 'nextLocationId': nextLocationId,
-      'size': 100,
-      'sort': 'createdDate,asc',
-    },
-    parse: (d) => PageResponse.fromJson(jMap(d), ShipmentSummary.fromJson).content,
+  }) => allPages(
+    (page) => _api.get(
+      '/api/v1/shipments',
+      query: {
+        'currentLocationId': branchId,
+        'status': loadableStatuses.toList(),
+        'flowType': 'STANDARD',
+        if (mode != LoadingMode.nextStop) 'unassignedDeliveryBranch': true,
+        if (mode == LoadingMode.nextStop && nextLocationId != null) 'nextLocationId': nextLocationId,
+        'page': page,
+        'size': 100,
+        'sort': 'createdDate,asc',
+      },
+      parse: (d) => PageResponse.fromJson(jMap(d), ShipmentSummary.fromJson),
+    ),
   );
 
   /// Not idempotent: never call twice for one selection without checking the

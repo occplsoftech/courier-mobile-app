@@ -95,6 +95,27 @@ void main() {
     });
   });
 
+  /// Shipment pages of [per] rows: [total] rows numbered s0, s1, ...
+  FakeAdapter pages(int total, {int per = 100}) => FakeAdapter((r) async {
+    final page = int.parse('${r.queryParameters['page'] ?? 0}');
+    final from = page * per;
+    final rows = [
+      for (var i = from; i < total && i < from + per; i++)
+        {'id': 's$i', 'shipmentNumber': 'N$i', 'trackingNumber': 'A$i', 'status': 'BOOKED'},
+    ];
+    return (
+      status: 200,
+      body: ok({
+        'content': rows,
+        'page': page,
+        'size': per,
+        'totalElements': total,
+        'totalPages': (total + per - 1) ~/ per,
+        'hasNext': from + per < total,
+      }),
+    );
+  });
+
   group('requests', () {
     late FakeAdapter adapter;
     late LoadingSheetRepository repo;
@@ -118,6 +139,16 @@ void main() {
       expect(q['currentLocationId'], 'branch-1');
       expect(q['unassignedDeliveryBranch'], true);
       expect(q['status'], ['BOOKED', 'READY_FOR_MANIFEST']);
+    });
+
+    test('more than one page waiting: every page is loaded, so a new booking can be scanned on', () async {
+      final paged = pages(250);
+      final all = await LoadingSheetRepository(
+        ApiClient(Dio(BaseOptions(baseUrl: 'https://api.test'))..httpClientAdapter = paged),
+      ).eligible(branchId: 'branch-1', mode: LoadingMode.hub);
+      expect(all, hasLength(250));
+      expect(all.last.shipmentNumber, 'N249', reason: 'the newest bookings are on the last page');
+      expect(paged.requests.map((r) => r.queryParameters['page']), [0, 1, 2]);
     });
 
     test('next-stop mode filters by the next location', () async {
@@ -166,6 +197,9 @@ void main() {
               ],
             }),
           );
+        case '/api/v1/shipments/track/AWB7':
+          // Booked here after the list was loaded.
+          return (status: 200, body: ok(_shipmentJson('s7', 'AWB7')));
         case '/api/v1/shipments/track/AWB9':
           return (status: 200, body: ok({..._shipmentJson('s9', 'AWB9'), 'currentLocationId': 'elsewhere'}));
         case '/api/v1/manifests' when r.method == 'POST':
@@ -202,9 +236,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('BK-s9 cannot be loaded: Not at your branch.'), findsOneWidget);
 
+    await tester.enterText(find.widgetWithText(TextField, 'Scan or type shipment no. to add'), 'AWB7');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.text('BK-s7 added.'), findsOneWidget, reason: 'booked after the list loaded, still loadable');
+    expect(find.text('Eligible shipments (3)'), findsOneWidget);
+
     await tester.tap(find.text('Select all'));
     await tester.pumpAndSettle();
-    expect(find.text('14.5 kg'), findsOneWidget, reason: 'total weight of both');
+    expect(find.text('19.5 kg'), findsOneWidget, reason: 'total weight of all three');
 
     // Let the message snackbar (it floats over the action bar) time out first.
     await tester.pump(const Duration(seconds: 5));
@@ -215,7 +255,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(creates, hasLength(1));
-    expect((creates.single.data as Map)['shipmentIds'], ['s1', 's2']);
+    expect((creates.single.data as Map)['shipmentIds'], ['s1', 's2', 's7']);
     expect(find.text('LS-1'), findsWidgets, reason: 'opens the new sheet');
     expect(find.text('Finalize Manifest'), findsOneWidget);
   });

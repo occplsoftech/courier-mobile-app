@@ -49,6 +49,27 @@ void main() {
     expect(label('topay'), 'Collect at delivery (To-Pay): amount not available');
   });
 
+  /// Shipment pages of [per] rows: [total] rows numbered s0, s1, ...
+  FakeAdapter pages(int total, {int per = 100}) => FakeAdapter((r) async {
+    final page = int.parse('${r.queryParameters['page'] ?? 0}');
+    final from = page * per;
+    final rows = [
+      for (var i = from; i < total && i < from + per; i++)
+        {'id': 's$i', 'shipmentNumber': 'N$i', 'trackingNumber': 'A$i', 'status': 'BOOKED'},
+    ];
+    return (
+      status: 200,
+      body: ok({
+        'content': rows,
+        'page': page,
+        'size': per,
+        'totalElements': total,
+        'totalPages': (total + per - 1) ~/ per,
+        'hasNext': from + per < total,
+      }),
+    );
+  });
+
   group('requests', () {
     late FakeAdapter adapter;
     late DrsRepository repo;
@@ -62,6 +83,15 @@ void main() {
       final q = adapter.requests.single.queryParameters;
       expect(q['deliveryBranchId'], 'b1');
       expect(q['status'], 'IN_SCAN');
+    });
+
+    test('more than one page ready: every page is loaded', () async {
+      final paged = pages(130);
+      final all = await DrsRepository(
+        ApiClient(Dio(BaseOptions(baseUrl: 'https://api.test'))..httpClientAdapter = paged),
+      ).readyForDelivery('b1', DrsSource.branch);
+      expect(all, hasLength(130));
+      expect(paged.requests.map((r) => r.queryParameters['page']), [0, 1]);
     });
 
     test('hub direct lists unrouted shipments at the hub', () async {

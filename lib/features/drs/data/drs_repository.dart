@@ -278,17 +278,20 @@ class DrsRepository {
 
   // ---------------------------------------------------------------- DRS
 
-  Future<List<ShipmentSummary>> readyForDelivery(String branchId, DrsSource source) => _api.get(
-    '/api/v1/shipments',
-    query: switch (source) {
-      DrsSource.branch => {'deliveryBranchId': branchId, 'status': 'IN_SCAN'},
-      DrsSource.hubDirect => {
-        'currentLocationId': branchId,
-        'unassignedDeliveryBranch': true,
-        'status': 'READY_FOR_MANIFEST',
-      },
-    }..addAll({'size': 100, 'sort': 'createdDate,asc'}),
-    parse: (d) => PageResponse.fromJson(jMap(d), ShipmentSummary.fromJson).content,
+  /// Every page: a busy branch has more than one, and the newest are on the last.
+  Future<List<ShipmentSummary>> readyForDelivery(String branchId, DrsSource source) => allPages(
+    (page) => _api.get(
+      '/api/v1/shipments',
+      query: switch (source) {
+        DrsSource.branch => {'deliveryBranchId': branchId, 'status': 'IN_SCAN'},
+        DrsSource.hubDirect => {
+          'currentLocationId': branchId,
+          'unassignedDeliveryBranch': true,
+          'status': 'READY_FOR_MANIFEST',
+        },
+      }..addAll({'page': page, 'size': 100, 'sort': 'createdDate,asc'}),
+      parse: (d) => PageResponse.fromJson(jMap(d), ShipmentSummary.fromJson),
+    ),
   );
 
   Future<({String maskedMobile, int expiresInMinutes})> requestOtp(String deliveryUserId) => _api.post(

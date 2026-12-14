@@ -70,3 +70,15 @@ class PageResponse<T> {
     );
   }
 }
+
+/// Every row of a paged list: asks for page 0, 1, ... until the server says there is no next page.
+/// Stops after [maxPages] so a runaway answer cannot loop forever.
+Future<List<T>> allPages<T>(Future<PageResponse<T>> Function(int page) fetch, {int maxPages = 50}) async {
+  final rows = <T>[];
+  for (var page = 0; page < maxPages; page++) {
+    final p = await fetch(page);
+    rows.addAll(p.content);
+    if (!p.hasNext || p.content.isEmpty) break;
+  }
+  return rows;
+}
