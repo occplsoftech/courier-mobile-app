@@ -149,7 +149,18 @@ class ProofPhotosController extends ChangeNotifier {
 
 /// "Proof photos (optional, up to 5)": a thumbnail row and an Add photo button. Each photo uploads right away.
 class ProofPhotosSection extends ConsumerStatefulWidget {
-  const ProofPhotosSection({super.key, required this.controller, required this.cameraOnly, this.pick});
+  const ProofPhotosSection({
+    super.key,
+    required this.controller,
+    required this.cameraOnly,
+    this.pick,
+    this.title = 'Proof photos (optional, up to 5)',
+    this.addLabel = 'Add photo',
+  });
+
+  /// Card title and camera button label (the failed-delivery form asks for a required photo).
+  final String title;
+  final String addLabel;
 
   final ProofPhotosController controller;
 
@@ -180,7 +191,7 @@ class _ProofPhotosSectionState extends ConsumerState<ProofPhotosSection> {
     return ListenableBuilder(
       listenable: Listenable.merge([c, c.camera]),
       builder: (context, _) => SectionCard(
-        title: 'Proof photos (optional, up to 5)',
+        title: widget.title,
         icon: Icons.collections_outlined,
         color: AppColors.indigo,
         children: [
@@ -208,7 +219,7 @@ class _ProofPhotosSectionState extends ConsumerState<ProofPhotosSection> {
                 child: OutlinedButton.icon(
                   onPressed: c.canAdd ? () => _add(ImageSource.camera) : null,
                   icon: const Icon(Icons.add_a_photo_outlined),
-                  label: const Text('Add photo'),
+                  label: Text(widget.addLabel),
                 ),
               ),
               if (!widget.cameraOnly) ...[

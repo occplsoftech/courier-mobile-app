@@ -222,21 +222,35 @@ class _Server {
         return (status: 200, body: ok(_shipment(status: 'IN_SCAN', undelivered: after)));
       case '/api/v1/shipments/s1/pod/proof-photos' when r.method == 'POST':
         proofUploads.add(r);
-        return (status: 200, body: ok(<Object>[]));
+        return (
+          status: 200,
+          body: ok([
+            for (var i = 0; i < proofUploads.length; i++)
+              {'id': 'p$i', 'url': '', 'capturedAt': '2026-12-15T07:00:00Z', 'currentAttempt': true},
+          ]),
+        );
       default:
         return (status: 200, body: ok(null));
     }
   }
 }
 
-Future<void> _failWith(WidgetTester tester, String reason, {String? note}) async {
+Future<void> _failWith(WidgetTester tester, String reason, {String? note, bool photo = true}) async {
   await tester.ensureVisible(find.text('Could not deliver?'));
   await tester.tap(find.text('Could not deliver?'));
   await tester.pumpAndSettle();
+  if (photo) await _takeFailPhoto(tester);
   await tester.tap(find.text(reason));
   await tester.pumpAndSettle();
   if (note != null) await tester.enterText(find.byType(TextField).last, note);
   await tester.tap(find.text('Continue'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _takeFailPhoto(WidgetTester tester) async {
+  final take = find.widgetWithText(OutlinedButton, 'Take photo');
+  await tester.ensureVisible(take);
+  await tester.tap(take);
   await tester.pumpAndSettle();
 }
 
@@ -987,6 +1001,44 @@ void main() {
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
       expect(find.byType(PodPage), findsNothing, reason: 'POD screen closes, nothing left to do');
+    });
+
+    testWidgets('a photo at the address is compulsory: none, nothing is recorded', (tester) async {
+      final server = _Server();
+      await _open(tester, server);
+
+      await _failWith(tester, 'Premises closed', photo: false);
+      expect(find.text('Photo at the address (required)'), findsOneWidget);
+      expect(find.text('Take a photo at the address.'), findsOneWidget);
+      expect(find.text('Record failed delivery?'), findsNothing);
+      expect(server.fails, isEmpty);
+
+      await _takeFailPhoto(tester);
+      expect(server.proofUploads, hasLength(1), reason: 'uploads at once, while still out for delivery');
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Record'));
+      await tester.pumpAndSettle();
+      expect(server.fails, hasLength(1));
+      expect(find.text('Attempt 1 recorded'), findsOneWidget);
+    });
+
+    testWidgets('the photo is optional for a reason not at the door', (tester) async {
+      final server = _Server();
+      await _open(tester, server);
+
+      await tester.ensureVisible(find.text('Could not deliver?'));
+      await tester.tap(find.text('Could not deliver?'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Receiver asked to deliver later'));
+      await tester.pumpAndSettle();
+      expect(find.text('Photo at the address (optional)'), findsOneWidget);
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Record'));
+      await tester.pumpAndSettle();
+      expect(server.proofUploads, isEmpty);
+      expect(server.fails, hasLength(1));
     });
 
     testWidgets('cancel at confirm records nothing', (tester) async {
