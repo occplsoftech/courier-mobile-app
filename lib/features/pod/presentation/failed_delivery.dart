@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,7 +11,10 @@ import '../../../core/widgets/state_views.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../shipments/data/shipment_models.dart';
 import '../../shipments/data/shipment_repository.dart';
+import '../data/pod_capture.dart';
 import '../data/pod_repository.dart';
+import '../data/pod_stamp.dart';
+import 'proof_photos_section.dart';
 
 /// Same writers as POD.
 bool canRecordFailedDelivery(WidgetRef ref) {
@@ -27,7 +32,7 @@ Future<DeliveryAttempt?> recordFailedDelivery(
 }) async {
   final input = await showDialog<({FailureReason reason, String note})>(
     context: context,
-    builder: (_) => const _FailedDeliveryForm(),
+    builder: (_) => _FailedDeliveryForm(shipmentId: shipmentId, shipmentNo: shipmentNo),
   );
   if (input == null || !context.mounted) return null;
   final ok = await confirmAction(
@@ -102,20 +107,55 @@ Future<void> _showResult(BuildContext context, String shipmentNo, DeliveryAttemp
   ),
 );
 
-class _FailedDeliveryForm extends StatefulWidget {
-  const _FailedDeliveryForm();
+class _FailedDeliveryForm extends ConsumerStatefulWidget {
+  const _FailedDeliveryForm({required this.shipmentId, required this.shipmentNo});
+
+  final String shipmentId;
+  final String shipmentNo;
 
   @override
-  State<_FailedDeliveryForm> createState() => _FailedDeliveryFormState();
+  ConsumerState<_FailedDeliveryForm> createState() => _FailedDeliveryFormState();
 }
 
-class _FailedDeliveryFormState extends State<_FailedDeliveryForm> {
+/// Reason, note and a photo at the address, compulsory for a reason seen at the door. The photo uploads at once as a proof photo of this attempt,
+/// while the shipment is still out for delivery (the server refuses a rider's failed attempt without one).
+class _FailedDeliveryFormState extends ConsumerState<_FailedDeliveryForm> {
   FailureReason? _reason;
   final _note = TextEditingController();
   String? _error;
+  late final PodCamera _camera;
+  late final ProofPhotosController _photos;
+
+  @override
+  void initState() {
+    super.initState();
+    _camera = PodCamera(
+      clock: ref.read(podClockProvider),
+      locate: ref.read(podLocationProvider),
+      lookAround: ref.read(podSurroundingsProvider),
+      stamp: ref.read(podStampRunnerProvider),
+    );
+    unawaited(_camera.warmUp());
+    _photos = ProofPhotosController(
+      shipmentId: widget.shipmentId,
+      trackingNumber: widget.shipmentNo,
+      camera: _camera,
+      repo: ref.read(podRepositoryProvider),
+    )..addListener(_onPhotos);
+    // A photo already taken on this attempt (on the POD page) counts.
+    unawaited(_photos.load());
+  }
+
+  void _onPhotos() {
+    if (mounted && _error != null && _photos.uploaded.isNotEmpty) setState(() => _error = null);
+  }
 
   @override
   void dispose() {
+    _photos
+      ..removeListener(_onPhotos)
+      ..dispose();
+    _camera.dispose();
     _note.dispose();
     super.dispose();
   }
@@ -130,50 +170,70 @@ class _FailedDeliveryFormState extends State<_FailedDeliveryForm> {
       setState(() => _error = 'Add a note for "Other".');
       return;
     }
+    if (_photos.hasPending) {
+      setState(() => _error = 'Wait for the photo to upload.');
+      return;
+    }
+    if (reason.needsPhoto && _photos.uploaded.isEmpty) {
+      setState(() => _error = 'Take a photo at the address.');
+      return;
+    }
     Navigator.pop(context, (reason: reason, note: _note.text.trim()));
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Could not deliver?'),
-    scrollable: true,
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        RadioGroup<FailureReason>(
-          groupValue: _reason,
-          onChanged: (v) => setState(() {
-            _reason = v;
-            _error = null;
-          }),
-          child: Column(
-            children: [
-              for (final r in FailureReason.values)
-                RadioListTile<FailureReason>(
-                  value: r,
-                  title: Text(r.label),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                ),
-            ],
+  Widget build(BuildContext context) {
+    final cameraOnly = ref.watch(sessionProvider.select((x) => x?.isDeliveryPerson ?? false));
+    return AlertDialog(
+      title: const Text('Could not deliver?'),
+      scrollable: true,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ProofPhotosSection(
+            controller: _photos,
+            cameraOnly: cameraOnly,
+            title: (_reason?.needsPhoto ?? true)
+                ? 'Photo at the address (required)'
+                : 'Photo at the address (optional)',
+            addLabel: 'Take photo',
           ),
-        ),
-        TextField(
-          controller: _note,
-          maxLength: FailureReason.maxNoteLength,
-          maxLines: 2,
-          onChanged: (_) => _error == null ? null : setState(() => _error = null),
-          decoration: InputDecoration(
-            labelText: _reason == FailureReason.other ? 'Note (required)' : 'Note (optional)',
+          const SizedBox(height: 8),
+          RadioGroup<FailureReason>(
+            groupValue: _reason,
+            onChanged: (v) => setState(() {
+              _reason = v;
+              _error = null;
+            }),
+            child: Column(
+              children: [
+                for (final r in FailureReason.values)
+                  RadioListTile<FailureReason>(
+                    value: r,
+                    title: Text(r.label),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+              ],
+            ),
           ),
-        ),
-        if (_error != null) Text(_error!, style: const TextStyle(color: AppColors.danger)),
+          TextField(
+            controller: _note,
+            maxLength: FailureReason.maxNoteLength,
+            maxLines: 2,
+            onChanged: (_) => _error == null ? null : setState(() => _error = null),
+            decoration: InputDecoration(
+              labelText: _reason == FailureReason.other ? 'Note (required)' : 'Note (optional)',
+            ),
+          ),
+          if (_error != null) Text(_error!, style: const TextStyle(color: AppColors.danger)),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: _submit, child: const Text('Continue')),
       ],
-    ),
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-      FilledButton(onPressed: _submit, child: const Text('Continue')),
-    ],
-  );
+    );
+  }
 }

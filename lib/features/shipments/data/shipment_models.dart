@@ -366,23 +366,26 @@ class PodInfo {
 
 /// Why a delivery attempt failed (courier-service `UndeliveredReason`). [other] needs a note.
 enum FailureReason {
-  receiverNotAvailable('RECEIVER_NOT_AVAILABLE', 'Receiver not available'),
-  addressIncorrect('ADDRESS_INCORRECT', 'Address wrong or incomplete'),
-  refused('REFUSED', 'Receiver refused'),
-  premisesClosed('PREMISES_CLOSED', 'Premises closed'),
+  receiverNotAvailable('RECEIVER_NOT_AVAILABLE', 'Receiver not available', needsPhoto: true),
+  addressIncorrect('ADDRESS_INCORRECT', 'Address wrong or incomplete', needsPhoto: true),
+  refused('REFUSED', 'Receiver refused', needsPhoto: true),
+  premisesClosed('PREMISES_CLOSED', 'Premises closed', needsPhoto: true),
   rescheduleRequested('RESCHEDULE_REQUESTED', 'Receiver asked to deliver later'),
   codNotReady('COD_NOT_READY', 'COD amount not ready'),
   customerInstruction('CUSTOMER_INSTRUCTION', "As per the customer's instruction"),
   hold('HOLD', 'On hold'),
   misroute('MISROUTE', 'Misrouted'),
   noService('NO_SERVICE', 'No service'),
-  shifted('SHIFTED', 'Receiver shifted'),
+  shifted('SHIFTED', 'Receiver shifted', needsPhoto: true),
   other('OTHER', 'Other');
 
-  const FailureReason(this.code, this.label);
+  const FailureReason(this.code, this.label, {this.needsPhoto = false});
 
   final String code;
   final String label;
+
+  /// Seen at the door: a photo at the address is compulsory (courier-service `UndeliveredReason.needsPhoto`).
+  final bool needsPhoto;
 
   /// The server caps the note at 255 characters.
   static const maxNoteLength = 255;

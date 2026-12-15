@@ -709,7 +709,7 @@ void main() {
               'shipmentNumber': 'BK-1',
               'trackingNumber': 'AWB1',
               'status': 'IN_SCAN',
-              'undelivered': {'attempts': 1, 'reason': 'ADDRESS_INCORRECT', 'open': true, 'returnDue': false},
+              'undelivered': {'attempts': 1, 'reason': 'COD_NOT_READY', 'open': true, 'returnDue': false},
             }),
           );
         }(),
@@ -723,13 +723,15 @@ void main() {
     expect(find.text('Could not deliver'), findsOneWidget, reason: 'only on the out-for-delivery row');
     await tester.tap(find.text('Could not deliver'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Address wrong or incomplete'));
+    // A reason that needs no photo at the address (the photo rule is covered in pod_test).
+    await tester.ensureVisible(find.text('COD amount not ready'));
+    await tester.tap(find.text('COD amount not ready'));
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Record'));
     await tester.pumpAndSettle();
 
-    expect(fails.single.data, {'reason': 'ADDRESS_INCORRECT', 'note': null});
+    expect(fails.single.data, {'reason': 'COD_NOT_READY', 'note': null});
     expect(find.text('Attempt 1 recorded'), findsOneWidget);
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();

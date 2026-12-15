@@ -142,6 +142,7 @@ void main() {
       await scan(t, 'AWB1');
       await t.tap(find.text('Not delivered'));
       await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Other'));
       await t.tap(find.text('Other'));
       await t.pumpAndSettle();
       await t.enterText(find.byType(TextField).last, 'Gate locked');
