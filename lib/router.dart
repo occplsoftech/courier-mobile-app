@@ -13,6 +13,7 @@ import 'features/auth/presentation/login_page.dart';
 import 'features/auth/presentation/startup_pages.dart';
 import 'features/booking/presentation/booking_done_page.dart';
 import 'features/booking/presentation/booking_page.dart';
+import 'features/booking/presentation/quick_booking_page.dart';
 import 'features/dashboard/presentation/dashboard_page.dart';
 import 'features/drs/presentation/delivery_page.dart';
 import 'features/drs/presentation/drs_run_page.dart';
@@ -42,6 +43,7 @@ import 'features/vendor/presentation/pickups_page.dart';
 /// keeps users from landing on a screen whose actions would all be refused.
 const _routePermissions = {
   '/bookings/new': Permissions.shipmentCreate,
+  '/bookings/quick': Permissions.shipmentCreate,
   '/bookings/done': Permissions.shipmentCreate,
   '/bookings': Permissions.shipmentRead,
   '/shipments': Permissions.shipmentRead,
@@ -149,6 +151,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       // Quick-action targets, filled in by later phases.
       GoRoute(path: '/bookings/new', builder: (_, _) => const BookingPage()),
+      GoRoute(path: '/bookings/quick', builder: (_, _) => const QuickBookingPage()),
       GoRoute(
         path: '/bookings/done/:id',
         builder: (_, state) => BookingDonePage(shipmentId: state.pathParameters['id']!),

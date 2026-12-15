@@ -81,6 +81,7 @@ class BookingDraft {
     this.appointmentTimeSlot = '',
     this.appointmentDeliveryCharge,
     this.insuranceApplicable = false,
+    this.bookedVia,
   });
 
   /// Set when booking a vendor's collected pickup: the new shipment is linked back to it.
@@ -139,6 +140,9 @@ class BookingDraft {
 
   /// Insurance / FOV: the server adds 2% of the invoice value.
   final bool insuranceApplicable;
+
+  /// The booking screen it came from, when not the normal one (Quick booking sends QUICK, as the web does).
+  final String? bookedVia;
 
   bool get hasExtraCharges =>
       (otherCharges ?? 0) > 0 ||
@@ -210,6 +214,7 @@ class BookingDraft {
       'appointmentTimeSlot': appointmentDelivery ? t(appointmentTimeSlot) : null,
       'appointmentDeliveryCharge': appointmentDelivery ? appointmentDeliveryCharge : null,
       'insuranceApplicable': insuranceApplicable,
+      'bookedVia': ?bookedVia,
       if (t(ewayInvoiceNumber) != null)
         'ewayBill': {
           'invoiceNumber': ewayInvoiceNumber.trim(),
@@ -323,13 +328,16 @@ class BookingDraftController extends Notifier<BookingDraft> {
   /// The next booking is a new one, even with the same details.
   void renewRequestKey() => _requestKey = null;
 
-  static String _newKey() {
-    final random = Random.secure();
-    return List.generate(32, (_) => random.nextInt(16).toRadixString(16)).join();
-  }
-
   void reset() {
     renewRequestKey();
     state = const BookingDraft();
   }
+
+  static String _newKey() => newRequestKey();
+}
+
+/// A fresh Idempotency-Key for one booking.
+String newRequestKey() {
+  final random = Random.secure();
+  return List.generate(32, (_) => random.nextInt(16).toRadixString(16)).join();
 }

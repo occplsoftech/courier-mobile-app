@@ -491,7 +491,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
                 'No delivery area found for this pincode. Check the pincode or contact your administrator.',
                 style: TextStyle(color: AppColors.danger),
               ),
-              AsyncData(:final value) => _AreaPicker(
+              AsyncData(:final value) => AreaPicker(
                 areas: value,
                 selected: d.destinationAreaId,
                 onChanged: (a) =>
@@ -1588,7 +1588,7 @@ class _BusinessCustomerPicker extends ConsumerWidget {
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
-        builder: (_) => const _CustomerSearchSheet(),
+        builder: (_) => const CustomerSearchSheet(),
       );
       if (hit == null || !context.mounted) return;
       try {
@@ -1645,14 +1645,14 @@ class _BusinessCustomerPicker extends ConsumerWidget {
   }
 }
 
-class _CustomerSearchSheet extends ConsumerStatefulWidget {
-  const _CustomerSearchSheet();
+class CustomerSearchSheet extends ConsumerStatefulWidget {
+  const CustomerSearchSheet({super.key});
 
   @override
-  ConsumerState<_CustomerSearchSheet> createState() => _CustomerSearchSheetState();
+  ConsumerState<CustomerSearchSheet> createState() => _CustomerSearchSheetState();
 }
 
-class _CustomerSearchSheetState extends ConsumerState<_CustomerSearchSheet> {
+class _CustomerSearchSheetState extends ConsumerState<CustomerSearchSheet> {
   Timer? _debounce;
   Future<List<CustomerHit>>? _results;
 
@@ -1718,8 +1718,8 @@ class _CustomerSearchSheetState extends ConsumerState<_CustomerSearchSheet> {
   );
 }
 
-class _AreaPicker extends StatelessWidget {
-  const _AreaPicker({required this.areas, required this.selected, required this.onChanged});
+class AreaPicker extends StatelessWidget {
+  const AreaPicker({super.key, required this.areas, required this.selected, required this.onChanged});
 
   final List<PincodeArea> areas;
   final String? selected;

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../booking/presentation/quick_booking_page.dart';
 import '../../petty_cash/application/petty_cash_state.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/auth/permissions.dart';
@@ -114,6 +115,8 @@ class _Body extends ConsumerWidget {
     final jobs = [
       if (can(Permissions.shipmentCreate))
         job('Book', Icons.add_box_outlined, AppColors.primary, () => open('/bookings/new')),
+      // As on the web branch login: a credit client's parcels, one after another.
+      if (canQuickBook(session)) job('Quick book', Icons.bolt, AppColors.amber, () => open('/bookings/quick')),
       if (can(Permissions.manifestRead))
         job('Receive', Icons.move_to_inbox_outlined, AppColors.teal, () => tab('/delivery')),
       if (can(Permissions.manifestCreate))

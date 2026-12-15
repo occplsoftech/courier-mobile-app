@@ -9,6 +9,7 @@ import '../../core/widgets/state_views.dart';
 import '../../core/widgets/ui.dart';
 import '../attendance/application/attendance_controller.dart';
 import '../auth/application/auth_controller.dart';
+import '../booking/presentation/quick_booking_page.dart';
 import '../duty/application/duty_controller.dart';
 import '../masters/data/masters.dart';
 import '../petty_cash/application/petty_cash_state.dart';
@@ -25,12 +26,16 @@ class _Item {
     this.tab = false,
     this.color = AppColors.primary,
     this.vendor = true,
+    this.roles,
   });
 
   final String title;
   final IconData icon;
   final String route;
   final String? permission;
+
+  /// Only these roles see it (with [permission]); null = every role.
+  final Set<String>? roles;
   final Color color;
 
   /// A bottom-bar tab: switched to with go(), not pushed.
@@ -48,6 +53,15 @@ const _operations = [
     '/bookings/new',
     permission: Permissions.shipmentCreate,
     color: AppColors.primary,
+  ),
+  _Item(
+    'Quick Booking',
+    Icons.bolt,
+    '/bookings/quick',
+    permission: Permissions.shipmentCreate,
+    roles: quickBookingRoles,
+    color: AppColors.amber,
+    vendor: false,
   ),
   _Item(
     'Shipment Search',
@@ -211,7 +225,9 @@ class AppDrawer extends ConsumerWidget {
                                   // A delivery person's app is Home, their run and POD capture: nothing else is reachable.
                                   (i) => deliveryPerson
                                       ? i.route == '/pod' && can(i.permission)
-                                      : can(i.permission) && (!vendor || i.vendor),
+                                      : can(i.permission) &&
+                                            (!vendor || i.vendor) &&
+                                            (i.roles == null || (session?.roles.any(i.roles!.contains) ?? false)),
                                 ))
                                   _Pill(
                                     title: item.title,
