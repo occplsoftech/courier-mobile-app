@@ -17,6 +17,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:branch_ops/core/platform.dart';
 
 import 'support/fakes.dart';
 
@@ -311,6 +312,7 @@ void main() {
       bool oldServer = false,
       bool notServed = false,
       List<TextLine> photo = const [],
+      bool inBrowser = false,
     }) async {
       creates = [];
       bookedMode = null;
@@ -340,6 +342,7 @@ void main() {
             photoImageProvider.overrideWithValue((_) async => _testImage(400, 300)),
             photoTextProvider.overrideWithValue((_) async => photo),
             bookingScannerProvider.overrideWithValue((_) async => ' dkt-7788 '),
+            runsInBrowserProvider.overrideWithValue(inBrowser),
           ],
           child: const BranchOpsApp(),
         ),
@@ -660,6 +663,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(container.read(bookingDraftProvider).odaChargeOverride, 80);
       expect((previews.last.data as Map)['odaCharge'], 80, reason: 'edited ODA is sent for the server to price');
+    });
+
+    testWidgets('in the browser there is no Fill from photo (the phone reads the text)', (tester) async {
+      await openBooking(tester, timeoutOnCreate: false, inBrowser: true);
+      expect(find.text('Destination'), findsOneWidget, reason: 'on the first step');
+      expect(find.text('Fill from photo (optional)'), findsNothing);
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.text('Next'));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Sender (consignor)'), findsOneWidget, reason: 'on the parties step');
+      expect(find.text('From photo'), findsNothing);
     });
 
     testWidgets('receiver photo: details are checked, corrected and filled; new pincode goes back to the area', (

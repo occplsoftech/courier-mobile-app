@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/format.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/platform.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/ui.dart';
 import '../../../core/widgets/result_animation.dart';
@@ -182,8 +183,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
                           const SizedBox(height: 14),
                           _shipmentNumberCard(),
                           const SizedBox(height: 14),
-                          _photoCard(),
-                          const SizedBox(height: 14),
+                          if (!ref.watch(runsInBrowserProvider)) ...[_photoCard(), const SizedBox(height: 14)],
                           SectionCard(
                             title: 'Destination',
                             icon: Icons.place_outlined,
@@ -393,7 +393,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
             title: 'Sender (consignor)',
             icon: Icons.north_east,
             color: AppColors.indigo,
-            trailing: _photoButton(PartySide.sender),
+            trailing: ref.watch(runsInBrowserProvider) ? null : _photoButton(PartySide.sender),
             children: [
               _PartyFields(
                 prefix: 'sender',
@@ -407,7 +407,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
             title: 'Receiver (consignee)',
             icon: Icons.south_west,
             color: AppColors.green,
-            trailing: _photoButton(PartySide.receiver),
+            trailing: ref.watch(runsInBrowserProvider) ? null : _photoButton(PartySide.receiver),
             children: [
               _PartyFields(
                 prefix: 'receiver',

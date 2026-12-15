@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 
+import '../../../core/platform.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../auth/data/session.dart';
 import '../data/wallet_models.dart';
@@ -163,4 +164,20 @@ class RazorpayCheckout implements PaymentCheckout {
   }
 }
 
-final paymentCheckoutProvider = Provider<PaymentCheckout>((ref) => RazorpayCheckout());
+/// The browser build has no native Razorpay sheet: online recharge stays in the Android app.
+class BrowserCheckout implements PaymentCheckout {
+  const BrowserCheckout();
+
+  @override
+  Future<CheckoutResult> pay(
+    RechargeOrder order, {
+    required String name,
+    required String description,
+    String? email,
+    String? contact,
+  }) async => const CheckoutFailed('Online recharge is not available in the browser. Use the Android app.');
+}
+
+final paymentCheckoutProvider = Provider<PaymentCheckout>(
+  (ref) => ref.watch(runsInBrowserProvider) ? const BrowserCheckout() : RazorpayCheckout(),
+);
