@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:branch_ops/app.dart';
 import 'package:branch_ops/core/network/api_client.dart';
@@ -8,6 +9,8 @@ import 'package:branch_ops/features/auth/application/auth_controller.dart';
 import 'package:branch_ops/features/auth/data/session.dart';
 import 'package:branch_ops/features/booking/presentation/booking_page.dart';
 import 'package:branch_ops/features/booking/presentation/quick_booking_page.dart';
+import 'package:branch_ops/features/booking/data/party_text.dart';
+import 'package:branch_ops/features/booking/presentation/photo_details.dart';
 import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -15,6 +18,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fakes.dart';
+
+ui.Image _testImage(int w, int h) {
+  final r = ui.PictureRecorder();
+  Canvas(r).drawColor(Colors.white, BlendMode.src);
+  return r.endRecording().toImageSync(w, h);
+}
 
 Session _session(List<String> roles, {List<String> permissions = const ['SHIPMENT_CREATE']}) =>
     Session.fromLoginResponse(loginJson(roles: roles, permissions: permissions));
@@ -141,7 +150,7 @@ void main() {
       }
     }
 
-    Future<void> open(WidgetTester tester, {bool rated = true}) async {
+    Future<void> open(WidgetTester tester, {bool rated = true, List<TextLine> photo = const []}) async {
       creates = [];
       rates = [];
       noRates = !rated;
@@ -163,6 +172,9 @@ void main() {
             }),
             tokenSourceProvider.overrideWith((ref) => ref.watch(authControllerProvider.notifier)),
             bookingScannerProvider.overrideWithValue((_) async => ' dkt-9 '),
+            photoPathProvider.overrideWithValue((_) async => 'photo.jpg'),
+            photoImageProvider.overrideWithValue((_) async => _testImage(400, 300)),
+            photoTextProvider.overrideWithValue((_) async => photo),
           ],
           child: const BranchOpsApp(),
         ),
@@ -302,6 +314,43 @@ void main() {
       await tapText(tester, 'Book shipment');
 
       expect((creates.single.data as Map)['manualShipmentNumber'], 'DKT-9');
+    });
+
+    testWidgets('consignee details are filled from a photo of the address, after a check', (tester) async {
+      await open(
+        tester,
+        photo: const [
+          TextLine('Ravi Kumar'),
+          TextLine('4 Station Road'),
+          TextLine('Satara 415001'),
+          TextLine('Mob 9123456780'),
+        ],
+      );
+      await fillBatch(tester);
+      await tapText(tester, 'Consignee from photo');
+      await tester.tap(find.text('Take photo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Read details'));
+      await tester.pumpAndSettle();
+      expect(find.text('Check receiver details'), findsOneWidget);
+      await tester.tap(find.text('Use details'));
+      await tester.pumpAndSettle();
+
+      expect(find.widgetWithText(TextField, 'Ravi Kumar'), findsOneWidget);
+      expect(find.widgetWithText(TextField, '9123456780'), findsOneWidget);
+      expect(find.widgetWithText(TextField, '415001'), findsOneWidget);
+
+      await type(tester, 'Pieces', '1');
+      await type(tester, 'Weight (g)', '500');
+      await type(tester, 'Declared value (₹)', '800');
+      await tapText(tester, 'Book shipment');
+
+      final body = creates.single.data as Map;
+      expect(body['receiverName'], 'Ravi Kumar');
+      expect(body['receiverContact'], '9123456780');
+      expect(body['deliveryPincode'], '415001');
+      expect(body['destinationAreaId'], 'area-1');
+      expect(body['receiverAddress'], contains('4 Station Road'));
     });
 
     testWidgets('nothing is booked until the client is chosen', (tester) async {

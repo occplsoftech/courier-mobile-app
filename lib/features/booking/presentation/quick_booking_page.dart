@@ -15,7 +15,9 @@ import '../../auth/data/session.dart';
 import '../../masters/data/masters.dart';
 import '../application/booking_draft.dart';
 import '../data/booking_repository.dart';
+import '../data/party_text.dart';
 import 'booking_page.dart';
+import 'photo_details.dart';
 
 /// The roles that see Quick Booking on the web branch login (the counter desk and its managers), when they can book.
 const quickBookingRoles = {'COMPANY_ADMIN', 'BRANCH_MANAGER', 'HUB_MANAGER', 'BOOKING_OPERATOR'};
@@ -237,6 +239,33 @@ class _QuickBookingPageState extends ConsumerState<QuickBookingPage> {
     _changed();
   }
 
+  /// A photo of the address label or bill fills the consignee: name, phone, address and pincode, after a check.
+  Future<void> _fromPhoto() async {
+    final read = await readPartyPhoto(context, ref, PartySide.receiver);
+    if (read == null || !mounted) return;
+    final edited = await showPartyReview(
+      context,
+      PartySide.receiver,
+      read.parties.of(PartySide.receiver),
+      current: PartyDetails(
+        name: _v(_F.consignee),
+        contact: _v(_F.phone),
+        address: _v(_F.address),
+        pincode: _v(_F.toPin),
+      ),
+      rawText: read.parties.rawText,
+      photo: read.photo,
+    );
+    if (edited == null || !mounted) return;
+    final phone = edited.contact.replaceAll(RegExp(r'\D'), '');
+    _text[_F.consignee]!.text = edited.name;
+    // The last 10 digits: a mobile number without its +91 or 0.
+    _text[_F.phone]!.text = phone.length > 10 ? phone.substring(phone.length - 10) : phone;
+    _text[_F.address]!.text = edited.address;
+    _text[_F.toPin]!.text = edited.pincode;
+    _changed();
+  }
+
   Future<void> _scan() async {
     final code = (await ref.read(bookingScannerProvider)(context))?.trim().toUpperCase();
     if (code == null || code.isEmpty || !mounted) return;
@@ -432,6 +461,12 @@ class _QuickBookingPageState extends ConsumerState<QuickBookingPage> {
               title: 'This parcel',
               icon: Icons.inventory_2_outlined,
               children: [
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _fromPhoto,
+                  icon: const Icon(Icons.document_scanner_outlined),
+                  label: const Text('Consignee from photo'),
+                ),
+                const SizedBox(height: 12),
                 _field(
                   _F.number,
                   hint: 'Auto if empty',
