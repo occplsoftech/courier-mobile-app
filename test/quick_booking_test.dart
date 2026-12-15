@@ -1,0 +1,323 @@
+import 'dart:async';
+
+import 'package:branch_ops/app.dart';
+import 'package:branch_ops/core/network/api_client.dart';
+import 'package:branch_ops/core/network/auth_interceptor.dart';
+import 'package:branch_ops/core/storage/secure_store.dart';
+import 'package:branch_ops/features/auth/application/auth_controller.dart';
+import 'package:branch_ops/features/auth/data/session.dart';
+import 'package:branch_ops/features/booking/presentation/booking_page.dart';
+import 'package:branch_ops/features/booking/presentation/quick_booking_page.dart';
+import 'package:branch_ops/router.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'support/fakes.dart';
+
+Session _session(List<String> roles, {List<String> permissions = const ['SHIPMENT_CREATE']}) =>
+    Session.fromLoginResponse(loginJson(roles: roles, permissions: permissions));
+
+void main() {
+  group('who sees Quick booking (as on the web branch login)', () {
+    test('managers and booking operators who can book', () {
+      for (final role in ['COMPANY_ADMIN', 'BRANCH_MANAGER', 'HUB_MANAGER', 'BOOKING_OPERATOR']) {
+        expect(canQuickBook(_session([role])), isTrue, reason: role);
+      }
+    });
+
+    test('not other roles, and not without the booking permission', () {
+      expect(canQuickBook(_session(['DELIVERY_OPERATOR'])), isFalse);
+      expect(canQuickBook(_session(['ACCOUNTS'])), isFalse);
+      expect(canQuickBook(_session(['BRANCH_MANAGER'], permissions: ['SHIPMENT_READ'])), isFalse);
+      expect(canQuickBook(null), isFalse);
+    });
+  });
+
+  group('quick booking screen', () {
+    late List<RequestOptions> creates;
+    late List<RequestOptions> rates;
+    var noRates = false;
+
+    Future<FakeResponse> server(RequestOptions r) async {
+      switch (r.path) {
+        case '/api/v1/auth/refresh':
+          return (status: 200, body: ok(loginJson(roles: ['BRANCH_MANAGER'])));
+        case '/api/v1/branches/directory':
+          return (status: 200, body: ok({'content': <Object>[]}));
+        case '/api/v1/master/service-types':
+          return (
+            status: 200,
+            body: ok({
+              'content': [
+                {'id': 'svc-1', 'code': 'STD', 'name': 'Standard'},
+                {'id': 'svc-3', 'code': 'EXP', 'name': 'Express'},
+              ],
+            }),
+          );
+        case '/api/v1/master/package-types':
+          return (
+            status: 200,
+            body: ok({
+              'content': [
+                {'id': 'pkg-doc', 'code': 'DOC', 'name': 'Document'},
+                {'id': 'pkg-non', 'code': 'NDOC', 'name': 'Non-Document'},
+              ],
+            }),
+          );
+        case '/api/v1/master/payment-modes':
+          return (
+            status: 200,
+            body: ok({
+              'content': [
+                {'id': 'pay-1', 'code': 'PAID', 'name': 'Paid'},
+                {'id': 'pay-3', 'code': 'TBB', 'name': 'Credit'},
+              ],
+            }),
+          );
+        case '/api/v1/customers':
+          return (
+            status: 200,
+            body: ok({
+              'content': [
+                {
+                  'id': 'cust-1',
+                  'customerCode': 'BC01',
+                  'displayName': 'Acme Ltd',
+                  'mobile': '+91 98000 00001',
+                  'customerType': 'BUSINESS',
+                },
+              ],
+            }),
+          );
+        case '/api/v1/customers/cust-1':
+          return (
+            status: 200,
+            body: ok({
+              'id': 'cust-1',
+              'displayName': 'Acme Ltd',
+              'mobile': '+91 98000 00001',
+              'defaultPaymentMode': 'CREDIT',
+              'billingAddressLine1': '5 Mill Road',
+              'billingCity': 'Pune',
+            }),
+          );
+        case '/api/v1/global-masters/pincodes':
+          final code = r.queryParameters['search'];
+          return (
+            status: 200,
+            body: ok({
+              'content': [
+                {'id': 'pin-$code', 'code': code},
+              ],
+            }),
+          );
+        case '/api/v1/global-masters/pincodes/pin-415001/areas':
+          return (
+            status: 200,
+            body: ok([
+              {'areaId': 'area-1', 'areaName': 'Satara City', 'cityName': 'Satara', 'primary': true},
+            ]),
+          );
+        case '/api/v1/district-level-freight/calculate':
+          rates.add(r);
+          if (noRates) return (status: 422, body: errorBody('Rate card has no rate.'));
+          return switch ((r.data as Map)['serviceTypeId']) {
+            'svc-3' => (status: 200, body: ok({'totalFreight': 600, 'tatHours': 24})),
+            _ => (status: 200, body: ok({'totalFreight': 420, 'tatHours': 72})),
+          };
+        case '/api/v1/serviceability/check':
+          return (status: 200, body: ok({'serviceable': true, 'cityName': 'Satara'}));
+        case '/api/v1/shipments' when r.method == 'POST':
+          creates.add(r);
+          final n = creates.length;
+          return (
+            status: 201,
+            body: ok({'id': 'shp-$n', 'shipmentNumber': 'BK-$n', 'trackingNumber': 'AWB$n', 'status': 'BOOKED'}),
+          );
+        default:
+          return (status: 200, body: ok(null));
+      }
+    }
+
+    Future<void> open(WidgetTester tester, {bool rated = true}) async {
+      creates = [];
+      rates = [];
+      noRates = !rated;
+      tester.view.physicalSize = const Size(400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final adapter = FakeAdapter(server);
+      Dio dio() => Dio(BaseOptions(baseUrl: 'https://api.test'))..httpClientAdapter = adapter;
+      await tester.pumpWidget(
+        ProviderScope(
+          retry: (_, _) => null,
+          overrides: [
+            secureStoreProvider.overrideWithValue(MemoryStore()..values['refresh'] = 'saved'),
+            bareDioProvider.overrideWith((ref) => dio()),
+            dioProvider.overrideWith((ref) {
+              final d = dio();
+              d.interceptors.add(AuthInterceptor(d, () => ref.read(tokenSourceProvider)));
+              return d;
+            }),
+            tokenSourceProvider.overrideWith((ref) => ref.watch(authControllerProvider.notifier)),
+            bookingScannerProvider.overrideWithValue((_) async => ' dkt-9 '),
+          ],
+          child: const BranchOpsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(tester.element(find.byType(BranchOpsApp)));
+      unawaited(container.read(routerProvider).push('/bookings/quick'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> type(WidgetTester tester, String label, String text) async {
+      final field = find.widgetWithText(TextField, label);
+      await tester.ensureVisible(field);
+      await tester.enterText(field, text);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tapText(WidgetTester tester, String text) async {
+      await tester.ensureVisible(find.text(text).first);
+      await tester.tap(find.text(text).first);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> fillBatch(WidgetTester tester) async {
+      await tapText(tester, 'Choose credit client');
+      await tester.tap(find.text('Acme Ltd'));
+      await tester.pumpAndSettle();
+      await type(tester, 'Sender pincode', '411001');
+    }
+
+    Future<void> fillParcel(WidgetTester tester, {String grams = '2500'}) async {
+      await type(tester, 'Pieces', '2');
+      await type(tester, 'Weight (g)', grams);
+      await type(tester, 'Consignee name', 'Ravi Kumar');
+      await type(tester, 'Receiver pincode', '415001');
+      await type(tester, 'Address', '4 Station Road');
+      await type(tester, 'Phone', '9123456780');
+      await type(tester, 'Declared value (₹)', '1500');
+    }
+
+    testWidgets('books a parcel To Be Billed to the client, as the web Quick Booking does', (tester) async {
+      await open(tester);
+      expect(find.text('Quick booking'), findsWidgets);
+      await fillBatch(tester);
+      // The consignor defaults to the client's name.
+      expect(find.widgetWithText(TextField, 'Acme Ltd'), findsOneWidget);
+      await fillParcel(tester);
+
+      // Every service priced for the client, cheapest picked.
+      await tester.ensureVisible(find.text('STANDARD'));
+      expect(find.text('STANDARD'), findsOneWidget);
+      expect(find.text('EXPRESS'), findsOneWidget);
+      expect((rates.last.data as Map)['businessCustomerId'], 'cust-1');
+      expect((rates.last.data as Map)['chargeableWeight'], 2.5);
+
+      await tapText(tester, 'Book shipment');
+
+      final body = creates.single.data as Map;
+      expect(body['bookedVia'], 'QUICK');
+      expect(body['businessCustomerId'], 'cust-1');
+      expect(body['paymentModeId'], 'pay-3', reason: 'To Be Billed');
+      expect(body['serviceTypeId'], 'svc-1');
+      expect(body['packageTypeId'], 'pkg-non');
+      expect(body['deliveryType'], 'DOOR');
+      expect(body['remarks'], 'Quick Booking');
+      expect(body['manualShipmentNumber'], isNull);
+      expect(body['senderName'], 'Acme Ltd');
+      expect(body['senderContact'], '9800000001');
+      expect(body['senderAddress'], '5 Mill Road, Pune');
+      expect(body['pickupPincode'], '411001');
+      expect(body['deliveryPincode'], '415001');
+      expect(body['destinationAreaId'], 'area-1');
+      expect(body['receiverName'], 'Ravi Kumar');
+      expect(body['receiverContact'], '9123456780');
+      expect(body['numberOfPackages'], 2);
+      expect(body['declaredValue'], 1500);
+      final item = (body['items'] as List).single as Map;
+      expect(item['itemName'], 'Parcel');
+      expect(item['quantity'], 2);
+      expect(item['weight'], 2.5);
+      expect(creates.single.headers['Idempotency-Key'], isNotNull);
+
+      // Booked: listed, the parcel cleared, the batch kept.
+      expect(find.textContaining('BK-1'), findsWidgets);
+      expect(find.text('1 parcel · 2.5 kg'), findsOneWidget);
+      expect(find.widgetWithText(TextField, 'Ravi Kumar'), findsNothing);
+      expect(find.widgetWithText(TextField, '411001'), findsOneWidget);
+      expect(find.text('Acme Ltd'), findsWidgets);
+    });
+
+    testWidgets('the next parcel is a new booking, with its own key', (tester) async {
+      await open(tester);
+      await fillBatch(tester);
+      await fillParcel(tester);
+      await tapText(tester, 'Book shipment');
+      await fillParcel(tester, grams: '400');
+      await tapText(tester, 'Book shipment');
+
+      expect(creates, hasLength(2));
+      expect(creates[0].headers['Idempotency-Key'], isNot(creates[1].headers['Idempotency-Key']));
+      expect(((creates[1].data as Map)['items'] as List).single['weight'], 0.4);
+      expect(find.text('2 parcels · 2.9 kg'), findsOneWidget);
+    });
+
+    testWidgets('a locked parcel field is kept for the next parcel', (tester) async {
+      await open(tester);
+      await fillBatch(tester);
+      await fillParcel(tester);
+      await tester.ensureVisible(find.byTooltip('Keep Consignee name for the next parcel'));
+      await tester.tap(find.byTooltip('Keep Consignee name for the next parcel'));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Book shipment');
+
+      expect(find.widgetWithText(TextField, 'Ravi Kumar'), findsOneWidget);
+      expect(find.widgetWithText(TextField, '4 Station Road'), findsNothing);
+    });
+
+    testWidgets('Document books with the Document package type', (tester) async {
+      await open(tester);
+      await fillBatch(tester);
+      await tapText(tester, 'Document');
+      await fillParcel(tester);
+      await tapText(tester, 'Book shipment');
+
+      final body = creates.single.data as Map;
+      expect(body['packageTypeId'], 'pkg-doc');
+      expect(((body['items'] as List).single as Map)['itemName'], 'Document');
+    });
+
+    testWidgets('the shipment no. can be scanned from the label', (tester) async {
+      await open(tester);
+      await fillBatch(tester);
+      await tester.ensureVisible(find.byTooltip('Scan shipment no.'));
+      await tester.tap(find.byTooltip('Scan shipment no.'));
+      await tester.pumpAndSettle();
+      await fillParcel(tester);
+      await tapText(tester, 'Book shipment');
+
+      expect((creates.single.data as Map)['manualShipmentNumber'], 'DKT-9');
+    });
+
+    testWidgets('nothing is booked until the client is chosen', (tester) async {
+      await open(tester);
+      await tapText(tester, 'Book shipment');
+      expect(find.text('Choose the credit client.'), findsOneWidget);
+      expect(creates, isEmpty);
+    });
+
+    testWidgets('no service with a rate: says so and books nothing', (tester) async {
+      await open(tester, rated: false);
+      await fillBatch(tester);
+      await fillParcel(tester);
+      expect(find.text('No service has a rate for this client and destination.'), findsWidgets);
+      await tapText(tester, 'Book shipment');
+      expect(creates, isEmpty);
+    });
+  });
+}

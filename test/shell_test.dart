@@ -47,6 +47,31 @@ void main() {
     expect(find.text('Sign in with your branch account'), findsOneWidget);
   });
 
+  testWidgets('Quick Booking is in the side menu for a branch manager', (tester) async {
+    await pumpSignedInApp(
+      tester,
+      server,
+      roles: const ['BRANCH_MANAGER'],
+      permissions: const ['DASHBOARD_READ', 'SHIPMENT_CREATE', 'SHIPMENT_READ'],
+    );
+    await tester.tap(find.byTooltip('Menu'));
+    await tester.pumpAndSettle();
+    expect(find.text('Quick Booking'), findsOneWidget);
+  });
+
+  testWidgets('no Quick Booking for a role the web does not give it to', (tester) async {
+    await pumpSignedInApp(
+      tester,
+      server,
+      roles: const ['ACCOUNTS'],
+      permissions: const ['DASHBOARD_READ', 'SHIPMENT_CREATE', 'SHIPMENT_READ'],
+    );
+    await tester.tap(find.byTooltip('Menu'));
+    await tester.pumpAndSettle();
+    expect(find.text('Shipment Booking'), findsOneWidget);
+    expect(find.text('Quick Booking'), findsNothing);
+  });
+
   testWidgets('wallet that cannot be read is hidden, header still works', (tester) async {
     await pumpSignedInApp(
       tester,
