@@ -11,6 +11,7 @@ import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../masters/data/masters.dart';
+import '../../pod/data/pod_repository.dart';
 import '../data/shipment_repository.dart';
 import '../../documents/document_page.dart';
 import '../../documents/document_service.dart';
@@ -83,7 +84,10 @@ class ShipmentDetailPage extends ConsumerWidget {
           child: switch (view) {
             AsyncData(:final value) => RefreshIndicator(
               onRefresh: refresh,
-              child: ShipmentViewBody(view: value),
+              child: ShipmentViewBody(
+                view: value,
+                banner: _PaidNotDeliveredBanner(shipmentId: shipmentId, status: value.shipment.status),
+              ),
             ),
             AsyncError(:final error) => ErrorView(error: error, onRetry: refresh),
             _ => const LoadingView(),
@@ -94,12 +98,63 @@ class ShipmentDetailPage extends ConsumerWidget {
   }
 }
 
+/// Warns that the customer already paid online while the parcel is still not delivered.
+class _PaidNotDeliveredBanner extends ConsumerWidget {
+  const _PaidNotDeliveredBanner({required this.shipmentId, required this.status});
+
+  final String shipmentId;
+  final String status;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ref.watch(shipmentCollectionProvider(shipmentId)).value;
+    if (c == null || !c.paid || status == 'DELIVERED') return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: AppColors.tint(AppColors.amber), borderRadius: BorderRadius.circular(16)),
+        child: Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: AppColors.onTint(AppColors.amber), size: 22),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Paid online, not delivered',
+                    style: TextStyle(
+                      color: AppColors.onTint(AppColors.amber),
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14,
+                    ),
+                  ),
+                  Text(
+                    '${Fmt.money(c.amount)} received'
+                    '${c.paidAt == null ? '' : ' on ${Fmt.dateTime(c.paidAt)}'}'
+                    '${c.paymentId == null ? '' : ' · ${c.paymentId}'}',
+                    style: TextStyle(color: AppColors.onTint(AppColors.amber), fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Shipment details, charges, POD and movement timeline. Shared by the
 /// detail screen and Track Shipment.
 class ShipmentViewBody extends ConsumerWidget {
-  const ShipmentViewBody({super.key, required this.view});
+  const ShipmentViewBody({super.key, required this.view, this.banner});
 
   final ShipmentView view;
+
+  /// Shown above everything else.
+  final Widget? banner;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -121,6 +176,7 @@ class ShipmentViewBody extends ConsumerWidget {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       children: [
+        ?banner,
         HeroCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

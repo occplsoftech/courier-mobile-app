@@ -136,11 +136,15 @@ class CashShipment {
     required this.type,
     required this.status,
     required this.amount,
+    this.online = false,
   });
 
   final String reference;
   final DateTime when;
   final bool atBooking;
+
+  /// The customer paid online (Razorpay QR): no cash reached the user, so it is in no cash total.
+  final bool online;
   final String type;
   final CashShipmentStatus status;
   final num amount;
@@ -175,7 +179,7 @@ List<CashShipment> cashShipments(List<DetailRow> counter, List<DetailRow> delive
             : CashShipmentStatus.notPaid,
         amount: r.amount,
       ),
-    for (final r in deliveries.where((r) => r.status == 'DELIVERED' && r.amount > 0))
+    for (final r in deliveries.where((r) => (r.status == 'DELIVERED' || r.status == 'PAID_ONLINE') && r.amount > 0))
       CashShipment(
         reference: r.reference,
         when: when(r),
@@ -183,6 +187,7 @@ List<CashShipment> cashShipments(List<DetailRow> counter, List<DetailRow> delive
         type: r.type,
         status: CashShipmentStatus.collected,
         amount: r.amount,
+        online: r.status == 'PAID_ONLINE',
       ),
   ]..sort((a, b) => b.when.compareTo(a.when));
 }
@@ -276,12 +281,16 @@ class CashHandover {
 
 /// Someone of the branch cash can be handed to.
 class Recipient {
-  const Recipient(this.userId, this.name);
+  const Recipient(this.userId, this.name, {this.branchManager = false});
 
   final String userId;
   final String name;
 
-  factory Recipient.fromJson(Map<String, dynamic> j) => Recipient(jStr(j['userId']) ?? '', jStr(j['name']) ?? '');
+  /// Manager of the branch: the usual person to hand cash to.
+  final bool branchManager;
+
+  factory Recipient.fromJson(Map<String, dynamic> j) =>
+      Recipient(jStr(j['userId']) ?? '', jStr(j['name']) ?? '', branchManager: j['branchManager'] == true);
 }
 
 /// What is due on a shipment whose payment is pending.

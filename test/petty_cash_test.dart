@@ -45,10 +45,17 @@ final _png = Uint8List.fromList(img.encodePng(img.Image(width: 8, height: 8)));
 
 /// courier-service petty cash endpoints for one user (user-1) at branch-1.
 class _Cash {
-  _Cash({this.pending = const [], this.canApproveHandover = false, this.dueError, this.loseSubmit = false});
+  _Cash({
+    this.pending = const [],
+    this.canApproveHandover = false,
+    this.canApproveExpense = false,
+    this.dueError,
+    this.loseSubmit = false,
+  });
 
   List<Map<String, dynamic>> pending;
   final bool canApproveHandover;
+  final bool canApproveExpense;
   final String? dueError;
   bool loseSubmit;
   final submits = <Map<String, dynamic>>[];
@@ -75,7 +82,7 @@ class _Cash {
               },
             ],
             'canApproveHandover': canApproveHandover,
-            'canApproveExpense': false,
+            'canApproveExpense': canApproveExpense,
           }),
         );
       case '$base/user-performance/details' when r.queryParameters['metric'] == 'DELIVERIES':
@@ -89,6 +96,14 @@ class _Cash {
               'type': 'COD',
               'status': 'DELIVERED',
               'amount': 2400,
+            },
+            {
+              'day': '2026-12-09',
+              'at': '2026-12-09T05:00:00Z',
+              'reference': 'BK-2000',
+              'type': 'TO_PAY',
+              'status': 'PAID_ONLINE',
+              'amount': 900,
             },
           ]),
         );
@@ -134,7 +149,8 @@ class _Cash {
         return (
           status: 200,
           body: ok([
-            {'userId': 'user-7', 'name': 'Ravi Kumar'},
+            {'userId': 'user-7', 'name': 'Ravi Kumar', 'branchManager': false},
+            {'userId': 'user-8', 'name': 'Meena Shah', 'branchManager': true},
           ]),
         );
       case '$base/cash-handovers/shipment-due':
@@ -225,6 +241,19 @@ void main() {
       expect(find.text('1 waiting for you'), findsOneWidget);
     });
 
+    testWidgets('online deliveries are tagged Online and not counted; cash ones are tagged Cash', (tester) async {
+      await _open(tester, _Cash(), '/petty-cash');
+      final list = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(find.textContaining('BK-2000'), 200, scrollable: list);
+      expect(find.text('To-Pay collected'), findsOneWidget);
+      expect(find.text('Online'), findsOneWidget);
+      expect(find.text('Cash'), findsWidgets, reason: 'the COD row carries a Cash tag');
+      // Collected stays the server figure; the online row is not added to anything shown.
+      expect(find.text('₹6,100.00'), findsOneWidget);
+      expect(find.text('₹4,250.00'), findsOneWidget);
+      expect(find.text('1 shipment'), findsOneWidget, reason: 'the online delivery is not a cash collection');
+    });
+
     testWidgets('a delivery person may open it', (tester) async {
       await _open(tester, _Cash(), '/petty-cash', roles: ['DELIVERY_PERSON']);
       expect(find.text('My Petty Cash'), findsOneWidget);
@@ -238,6 +267,8 @@ void main() {
       await _open(tester, server, '/petty-cash/handover');
       expect(find.widgetWithText(TextFormField, '3750'), findsOneWidget);
 
+      await tester.scrollUntilVisible(find.text('Branch desk'), -200, scrollable: find.byType(Scrollable).first);
+      await _tap(tester, find.text('Branch desk'));
       await _tap(tester, find.text('Send for approval'));
       await _reveal(tester, find.text('Attach a proof photo before sending.'));
       expect(server.submits, isEmpty);
@@ -253,9 +284,36 @@ void main() {
       expect(server.uploads, isEmpty);
     });
 
+    testWidgets('the branch manager is listed first and pre-selected, so no photo is needed', (tester) async {
+      final server = _Cash();
+      await _open(tester, server, '/petty-cash/handover');
+      final list = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(find.text('Meena Shah'), -200, scrollable: list);
+      final meena = tester.getTopLeft(find.text('Meena Shah'));
+      final ravi = tester.getTopLeft(find.text('Ravi Kumar'));
+      final desk = tester.getTopLeft(find.text('Branch desk'));
+      expect(meena.dy < ravi.dy || (meena.dy == ravi.dy && meena.dx < ravi.dx), isTrue, reason: 'manager before Ravi');
+      expect(meena.dy < desk.dy || (meena.dy == desk.dy && meena.dx < desk.dx), isTrue, reason: 'manager before desk');
+      await _tap(tester, find.text('Send for approval'));
+      expect(server.submits.single, containsPair('toUserId', 'user-8'));
+      expect(server.submits.single, containsPair('amount', 3750));
+    });
+
+    testWidgets('picking the branch desk instead is kept', (tester) async {
+      final server = _Cash();
+      await _open(tester, server, '/petty-cash/handover');
+      await tester.scrollUntilVisible(find.text('Branch desk'), -200, scrollable: find.byType(Scrollable).first);
+      await _tap(tester, find.text('Branch desk'));
+      await _tap(tester, find.text('Send for approval'));
+      await _reveal(tester, find.text('Attach a proof photo before sending.'));
+      expect(server.submits, isEmpty);
+    });
+
     testWidgets('with a photo, uploads it then sends to the branch desk', (tester) async {
       final server = _Cash();
       await _open(tester, server, '/petty-cash/handover');
+      await tester.scrollUntilVisible(find.text('Branch desk'), -200, scrollable: find.byType(Scrollable).first);
+      await _tap(tester, find.text('Branch desk'));
       await _tap(tester, find.text('UPI'));
       await _tap(tester, find.text('Gallery'));
       await _tap(tester, find.text('Send for approval'));
@@ -340,10 +398,20 @@ void main() {
       final server = _Cash(canApproveHandover: true, pending: [handoverJson(id: 'p1', amount: 1200)]);
       await _open(tester, server, '/petty-cash/approvals');
       expect(find.text('1 waiting · ₹1,200.00'), findsOneWidget);
-      await _tap(tester, find.text('Approve').first);
-      await _tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Approve')));
+      await _tap(tester, find.text('Received ✓').first);
+      await _tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Received ✓')));
       expect(server.decisions.single.path, endsWith('/p1/approve'));
       expect(find.text('Nothing is waiting for you.'), findsOneWidget);
+    });
+
+    testWidgets('an expense keeps the Approve button', (tester) async {
+      final server = _Cash(
+        canApproveExpense: true,
+        pending: [handoverJson(id: 'e1', kind: 'EXPENSE', category: 'OTHER')],
+      );
+      await _open(tester, server, '/petty-cash/approvals');
+      expect(find.text('Approve'), findsOneWidget);
+      expect(find.text('Received ✓'), findsNothing);
     });
 
     testWidgets('reject needs a reason; a quick reason fills it', (tester) async {
@@ -403,6 +471,35 @@ void main() {
       ]);
       expect(list.first.label, 'COD collected');
       expect(list.last.label, 'Paid at counter');
+    });
+
+    test('paid-online deliveries stay listed, flagged online, with the same label', () {
+      final list = cashShipments([], [
+        DetailRow(
+          day: '2026-12-09',
+          at: DateTime.parse('2026-12-09T09:00:00Z'),
+          reference: 'D1',
+          type: 'TO_PAY',
+          status: 'PAID_ONLINE',
+          amount: 900,
+        ),
+        DetailRow(
+          day: '2026-12-09',
+          at: DateTime.parse('2026-12-09T08:00:00Z'),
+          reference: 'D2',
+          type: 'COD',
+          status: 'DELIVERED',
+          amount: 100,
+        ),
+      ]);
+      expect(list.map((s) => s.reference), ['D1', 'D2']);
+      expect(list.map((s) => s.online), [true, false]);
+      expect(list.first.label, 'To-Pay collected');
+    });
+
+    test('a recipient knows whether they are a branch manager', () {
+      expect(Recipient.fromJson({'userId': 'u', 'name': 'A', 'branchManager': true}).branchManager, isTrue);
+      expect(Recipient.fromJson({'userId': 'u', 'name': 'A'}).branchManager, isFalse);
     });
 
     test('week starts on Monday', () {

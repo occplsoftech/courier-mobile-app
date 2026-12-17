@@ -94,10 +94,13 @@ class _Body extends ConsumerWidget {
             icon: Icons.south_west,
             color: AppColors.green,
             title: s.label,
-            subtitle: '${s.reference} · ${Fmt.date(s.when)}',
+            subtitle: '${s.reference} · ${Fmt.date(s.when)}${s.online ? ' · not in your cash' : ''}',
+            chip: s.atBooking
+                ? null
+                : TintPill(s.online ? 'Online' : 'Cash', color: s.online ? AppColors.indigo : AppColors.green),
             amount: s.amount,
             incoming: true,
-            muted: s.status != CashShipmentStatus.collected,
+            muted: s.status != CashShipmentStatus.collected || s.online,
           ),
         ),
       for (final h in view.handovers)

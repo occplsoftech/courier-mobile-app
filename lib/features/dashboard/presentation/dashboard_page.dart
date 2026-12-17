@@ -11,6 +11,7 @@ import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../drs/presentation/my_work_home.dart';
+import '../../pod/data/pod_repository.dart';
 import '../data/dashboard_repository.dart';
 import '../../shell/branch_header.dart';
 import '../../shell/scan_menu.dart';
@@ -62,6 +63,7 @@ class _BranchHomeState extends ConsumerState<_BranchHome> {
   Future<void> _refresh() {
     _seenChanges = ref.read(apiClientProvider).changes;
     ref.invalidate(branchWalletProvider);
+    ref.invalidate(paidNotDeliveredProvider);
     return ref.refresh(dashboardCountsProvider.future);
   }
 
@@ -191,6 +193,20 @@ class _Body extends ConsumerWidget {
       AppColors.green,
       () => open('/pod'),
     );
+
+    // Online payments taken for parcels still not delivered: the branch manager's to chase.
+    final paid = cashActions ? (ref.watch(paidNotDeliveredProvider).value ?? const []) : const [];
+    if (paid.isNotEmpty) {
+      next.add(
+        NextStepCard(
+          title: 'Paid online, not delivered (${paid.length})',
+          subtitle: 'Customer paid, parcel still with us',
+          icon: Icons.warning_amber_rounded,
+          color: AppColors.amber,
+          onTap: () => open('/paid-not-delivered'),
+        ),
+      );
+    }
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),

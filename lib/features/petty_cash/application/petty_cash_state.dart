@@ -68,7 +68,7 @@ class PettyCashView {
 
   num get rejectedExpenses => expenses.where((e) => e.status == 'REJECTED').fold<num>(0, (s, e) => s + e.amount);
 
-  int get collectedCount => shipments.where((s) => s.status == CashShipmentStatus.collected).length;
+  int get collectedCount => shipments.where((s) => s.status == CashShipmentStatus.collected && !s.online).length;
 
   bool incoming(CashHandover h) => h.userId != me && h.toUserId == me;
 }

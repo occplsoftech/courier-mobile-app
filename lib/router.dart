@@ -28,6 +28,7 @@ import 'features/pod/presentation/pod_page.dart';
 import 'features/quick_scan/presentation/quick_scan_page.dart';
 import 'features/shell/app_shell.dart';
 import 'features/shipments/presentation/bookings_list_page.dart';
+import 'features/dashboard/presentation/paid_not_delivered_page.dart';
 import 'features/shipments/presentation/shipment_detail_page.dart';
 import 'features/thc/presentation/thc_page.dart';
 import 'features/tracking/presentation/track_page.dart';
@@ -160,6 +161,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/shipments/:id',
         builder: (_, state) => ShipmentDetailPage(shipmentId: state.pathParameters['id']!),
       ),
+      GoRoute(path: '/paid-not-delivered', builder: (_, _) => const PaidNotDeliveredPage()),
       GoRoute(
         path: '/track',
         builder: (_, state) => TrackPage(initialAwb: state.uri.queryParameters['awb']),

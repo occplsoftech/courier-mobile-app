@@ -111,6 +111,27 @@ Map<String, Object> _captureFields(PodCapture capture) => {
 
 final podRepositoryProvider = Provider<PodRepository>((ref) => PodRepository(ref.watch(apiClientProvider)));
 
+/// Online payments received for shipments not delivered yet. A failed call is an empty list: it only hides a tile.
+final paidNotDeliveredProvider = FutureProvider.autoDispose<List<PaidNotDelivered>>((ref) async {
+  try {
+    return await ref.watch(podRepositoryProvider).paidNotDelivered();
+  } catch (_) {
+    return const [];
+  }
+});
+
+/// A shipment's collection, for the "paid online, not delivered" banner. Null when it cannot be read.
+final shipmentCollectionProvider = FutureProvider.autoDispose.family<DeliveryCollection?, String>((
+  ref,
+  shipmentId,
+) async {
+  try {
+    return await ref.watch(podRepositoryProvider).collection(shipmentId);
+  } catch (_) {
+    return null;
+  }
+});
+
 class PodRepository {
   PodRepository(this._api);
 
