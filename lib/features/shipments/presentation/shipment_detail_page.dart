@@ -108,7 +108,7 @@ class _PaidNotDeliveredBanner extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = ref.watch(shipmentCollectionProvider(shipmentId)).value;
-    if (c == null || !c.paid || status == 'DELIVERED') return const SizedBox.shrink();
+    if (c == null || !c.moneyReceivedOnline || status == 'DELIVERED') return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Container(

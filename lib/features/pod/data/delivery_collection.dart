@@ -45,6 +45,10 @@ class DeliveryCollection {
   /// What Razorpay actually captured (may differ from [amount]); null until paid.
   final num? paidAmount;
 
+  /// Money has reached the company online for this shipment: paid in full, or captured on a row that went back to
+  /// pending (part payment, or the charges rose after the customer paid). Refund if the parcel is not delivered.
+  bool get moneyReceivedOnline => method == 'ONLINE' && (paid || (paidAmount ?? 0) > 0);
+
   /// Money must be collected before this shipment can be delivered.
   bool get dueNow => amount > 0 && kind != CollectionKind.none;
 

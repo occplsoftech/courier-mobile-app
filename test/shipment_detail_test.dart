@@ -70,6 +70,17 @@ void main() {
     expect(find.textContaining('₹950.00 received'), findsOneWidget);
   });
 
+  testWidgets('money captured online on a reopened (PENDING) row still shows the warning', (t) async {
+    await open(t, status: 'OUT_FOR_DELIVERY', collection: {..._paid, 'status': 'PENDING', 'paidAmount': 420});
+    expect(find.text('Paid online, not delivered'), findsOneWidget);
+    expect(find.textContaining('₹420.00 received'), findsOneWidget);
+  });
+
+  testWidgets('a cash row is never shown as paid online', (t) async {
+    await open(t, status: 'OUT_FOR_DELIVERY', collection: {..._paid, 'method': 'CASH', 'paidAmount': 900});
+    expect(find.text('Paid online, not delivered'), findsNothing);
+  });
+
   testWidgets('no warning once delivered', (t) async {
     await open(t, status: 'DELIVERED');
     expect(find.text('Paid online, not delivered'), findsNothing);
