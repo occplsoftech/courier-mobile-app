@@ -7,6 +7,7 @@ import '../../../core/format.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception.dart';
 import '../../shipments/data/shipment_models.dart';
+import 'delivery_collection.dart';
 import 'pod_capture.dart';
 
 /// Server POD verification (`PodVerificationResponse`). Every upload by a
@@ -189,11 +190,14 @@ class PodRepository {
   ///
   /// [installed]: for a shipment booked with installation, whether it was installed (the server then adds the
   /// installation charge); null when the shipment does not need it.
+  ///
+  /// [collectionMode]: `CASH` or `ONLINE` when money is due at delivery; null otherwise.
   Future<ShipmentDetail> deliver({
     required String shipmentId,
     required String receiverName,
     String? remarks,
     bool? installed,
+    String? collectionMode,
   }) => _api.post(
     '/api/v1/shipment-movement/deliver',
     body: {
@@ -205,6 +209,7 @@ class PodRepository {
       'signatureUrl': null,
       'photoUrl': null,
       'installed': ?installed,
+      'collectionMode': ?collectionMode,
     },
     parse: (d) => ShipmentDetail.fromJson(jMap(d)),
   );
@@ -221,4 +226,24 @@ class PodRepository {
           return DeliveryAttempt.ofShipment(shipment) ?? DeliveryAttempt(attempts: 1, reason: reason.code, note: note);
         },
       );
+
+  Future<DeliveryCollection> collection(String shipmentId) =>
+      _api.get('/api/v1/shipment-movement/$shipmentId/collection', parse: (d) => DeliveryCollection.fromJson(jMap(d)));
+
+  /// Opens (or returns the already open) UPI QR for the amount due.
+  Future<DeliveryCollection> openQr(String shipmentId) => _api.post(
+    '/api/v1/shipment-movement/$shipmentId/collection/qr',
+    parse: (d) => DeliveryCollection.fromJson(jMap(d)),
+  );
+
+  Future<DeliveryCollection> collectionStatus(String shipmentId) => _api.get(
+    '/api/v1/shipment-movement/$shipmentId/collection/status',
+    parse: (d) => DeliveryCollection.fromJson(jMap(d)),
+  );
+
+  /// Online payments received for shipments the caller has not delivered yet.
+  Future<List<PaidNotDelivered>> paidNotDelivered() => _api.get(
+    '/api/v1/shipment-movement/collections/paid-not-delivered',
+    parse: (d) => d is List ? [for (final e in d) PaidNotDelivered.fromJson(jMap(e))] : const [],
+  );
 }
