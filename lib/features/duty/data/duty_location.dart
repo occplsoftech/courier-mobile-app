@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/platform.dart';
+
 /// Location sampling while on duty: about every 60 s, at most one point per
 /// 25 m, through geolocator's foreground service with a permanent notification.
 final dutyLocationSettings = AndroidSettings(
@@ -92,7 +94,20 @@ class GeolocatorDutyLocation implements DutyLocationSource {
   );
 }
 
-final dutyLocationSourceProvider = Provider<DutyLocationSource>((ref) => GeolocatorDutyLocation());
+final dutyLocationSourceProvider = Provider<DutyLocationSource>(
+  (ref) => ref.watch(runsInBrowserProvider) ? BrowserDutyLocation() : GeolocatorDutyLocation(),
+);
+
+/// The browser build: the browser's own location, and no notification to ask for. A browser shows no on-duty
+/// notification (there is no foreground service), so asking for one only blocked Start duty: the phone's
+/// notification channel does not exist there, and Safari on many iPhones has no notification permission at all.
+class BrowserDutyLocation extends GeolocatorDutyLocation {
+  @override
+  Future<bool> requestNotificationPermission() async => true;
+
+  @override
+  Future<bool> notificationsEnabled() async => true;
+}
 
 /// Clock for point timestamps. Overridable in tests.
 final dutyClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);

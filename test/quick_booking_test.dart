@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:branch_ops/app.dart';
 import 'package:branch_ops/core/network/api_client.dart';
+import 'package:branch_ops/core/platform.dart';
 import 'package:branch_ops/core/network/auth_interceptor.dart';
 import 'package:branch_ops/core/storage/secure_store.dart';
 import 'package:branch_ops/features/auth/application/auth_controller.dart';
@@ -150,7 +151,12 @@ void main() {
       }
     }
 
-    Future<void> open(WidgetTester tester, {bool rated = true, List<TextLine> photo = const []}) async {
+    Future<void> open(
+      WidgetTester tester, {
+      bool rated = true,
+      List<TextLine> photo = const [],
+      bool inBrowser = false,
+    }) async {
       creates = [];
       rates = [];
       noRates = !rated;
@@ -172,6 +178,7 @@ void main() {
             }),
             tokenSourceProvider.overrideWith((ref) => ref.watch(authControllerProvider.notifier)),
             bookingScannerProvider.overrideWithValue((_) async => ' dkt-9 '),
+            runsInBrowserProvider.overrideWithValue(inBrowser),
             photoPathProvider.overrideWithValue((_) async => 'photo.jpg'),
             photoImageProvider.overrideWithValue((_) async => _testImage(400, 300)),
             photoTextProvider.overrideWithValue((_) async => photo),
@@ -351,6 +358,12 @@ void main() {
       expect(body['deliveryPincode'], '415001');
       expect(body['destinationAreaId'], 'area-1');
       expect(body['receiverAddress'], contains('4 Station Road'));
+    });
+
+    testWidgets('in the browser there is no photo reading, so no Consignee from photo', (tester) async {
+      await open(tester, inBrowser: true);
+      expect(find.text('Consignee from photo'), findsNothing);
+      expect(find.text('Book shipment'), findsOneWidget);
     });
 
     testWidgets('nothing is booked until the client is chosen', (tester) async {
