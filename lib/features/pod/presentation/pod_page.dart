@@ -17,12 +17,12 @@ import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../drs/data/drs_repository.dart';
 import '../../drs/data/my_work_repository.dart';
-import '../../drs/presentation/drs_widgets.dart';
-import '../../masters/data/masters.dart';
 import '../../shipments/data/shipment_models.dart';
 import '../../shipments/data/shipment_repository.dart';
+import '../data/delivery_collection.dart';
 import '../data/pod_repository.dart';
 import 'failed_delivery.dart';
+import 'payment_card.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
 import '../data/pod_capture.dart';
@@ -30,11 +30,6 @@ import '../data/pod_draft.dart';
 import '../data/pod_stamp.dart';
 import 'pod_photo_crop.dart';
 import 'proof_photos_section.dart';
-
-/// Freight to collect for a shipment (net amount of its charges).
-final _freightProvider = FutureProvider.autoDispose.family<num?, String>(
-  (ref, id) async => (await ref.watch(shipmentRepositoryProvider).charges(id)).netAmount,
-);
 
 /// POD: find the shipment, upload proof, then close the delivery on the server.
 class PodPage extends ConsumerStatefulWidget {
@@ -87,6 +82,17 @@ class _PodPageState extends ConsumerState<PodPage> {
 
   /// Installed (true) / not installed (false) for a shipment booked with installation; null until the person picks one.
   bool? _installed;
+
+  /// What is due at delivery, as the server says; null while it is read or when reading failed.
+  DeliveryCollection? _collection;
+  Object? _collectionError;
+
+  /// How the money due was settled; null until it is (and while nothing is due).
+  PaymentChoice? _payment;
+
+  /// Deliver must wait: the collection is not read yet (or could not be), or money is due and not settled.
+  bool get _paymentPending =>
+      !widget.afterDelivery && (_collection == null || (_collection!.dueNow && _payment == null));
 
   bool get _needsInstallation => (_shipment?.installationRequired ?? false) && _shipment?.installationStatus == null;
 
@@ -158,6 +164,9 @@ class _PodPageState extends ConsumerState<PodPage> {
       _camera.forgetFix();
       _replacing = false;
       _installed = null;
+      _collection = null;
+      _collectionError = null;
+      _payment = null;
       _maybeDelivered = false;
       _signature.clear();
       _signing = false;
@@ -190,6 +199,7 @@ class _PodPageState extends ConsumerState<PodPage> {
         );
       });
       unawaited(_proof!.load());
+      if (!widget.afterDelivery) unawaited(_loadCollection(s.id));
     } catch (e) {
       if (mounted) {
         setState(
@@ -200,6 +210,22 @@ class _PodPageState extends ConsumerState<PodPage> {
       }
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  /// A failed read blocks Deliver with a retry: it must never read as "nothing to collect".
+  Future<void> _loadCollection(String shipmentId) async {
+    final seq = _loadSeq;
+    setState(() {
+      _collection = null;
+      _collectionError = null;
+      _payment = null;
+    });
+    try {
+      final c = await ref.read(podRepositoryProvider).collection(shipmentId);
+      if (mounted && seq == _loadSeq) setState(() => _collection = c);
+    } catch (e) {
+      if (mounted && seq == _loadSeq) setState(() => _collectionError = e);
     }
   }
 
@@ -444,6 +470,13 @@ class _PodPageState extends ConsumerState<PodPage> {
     }
 
     if (_needsInstallation && _installed == null) return;
+    if (_paymentPending) return;
+    final payment = _payment;
+    final paid = switch (payment) {
+      PaidCash(:final amount) => ' ${Fmt.money(amount)} collected in cash.',
+      PaidOnline(:final collection) => ' ${Fmt.money(collection.amount)} paid online.',
+      null => '',
+    };
     final installation = !_needsInstallation
         ? ''
         : _installed!
@@ -452,7 +485,7 @@ class _PodPageState extends ConsumerState<PodPage> {
     final ok = await confirmAction(
       context,
       title: 'Complete delivery?',
-      message: '${s.number} delivered to ${_receiver.text.trim()}.$installation The server confirms the status.',
+      message: '${s.number} delivered to ${_receiver.text.trim()}.$paid$installation The server confirms the status.',
       confirmLabel: 'Complete',
     );
     if (!ok || !mounted) return;
@@ -465,6 +498,7 @@ class _PodPageState extends ConsumerState<PodPage> {
             receiverName: _receiver.text.trim(),
             remarks: _remarks.text,
             installed: _needsInstallation ? _installed : null,
+            collectionMode: payment?.mode,
           );
       if (mounted) setState(() => _done = result);
     } on ApiException catch (e) {
@@ -496,6 +530,8 @@ class _PodPageState extends ConsumerState<PodPage> {
         }
       }
       showSubmitFailure(context, e, title: 'Delivery not completed', scene: ResultScene.delivery);
+      // Refused as not paid (e.g. charges rose after the payment): read again what is due now.
+      if (payment is PaidOnline) unawaited(_loadCollection(s.id));
     } finally {
       if (mounted) setState(() => _delivering = false);
     }
@@ -610,11 +646,18 @@ class _PodPageState extends ConsumerState<PodPage> {
     }
     if (_podReady) {
       final missing = _needsInstallation && _installed == null;
+      final unpaid = _paymentPending;
       return JobButton.deliver(
-        onPressed: _delivering || missing ? null : _complete,
+        onPressed: _delivering || missing || unpaid ? null : _complete,
         icon: Icons.task_alt,
         label: _delivering
             ? 'Completing…'
+            : unpaid
+            ? _collectionError != null
+                  ? 'Payment details not loaded'
+                  : _collection == null
+                  ? 'Checking payment…'
+                  : 'Choose payment to deliver'
             : missing
             ? 'Choose installation to finish'
             : 'Complete delivery',
@@ -768,23 +811,13 @@ class _PodPageState extends ConsumerState<PodPage> {
   );
 
   List<Widget> _shipmentSection(ShipmentDetail s) {
-    final modes = ref.watch(paymentModesProvider).value ?? const <Option>[];
-    // The shipment reply has the COD goods amount but not our freight: that is read only when it is what to collect.
-    String? label({num? freight, bool loading = false}) =>
-        collectLabel(s.paymentModeId, netAmount: freight, codAmount: s.n('codAmount'), modes: modes, loading: loading);
-    // Already delivered: whatever was due was collected then.
-    var collect = widget.afterDelivery ? null : label();
-    if (collect != null &&
-        collectAmount(modes.where((m) => m.id == s.paymentModeId).firstOrNull, codAmount: s.n('codAmount')) == null) {
-      final freight = ref.watch(_freightProvider(s.id));
-      collect = label(freight: freight.value, loading: freight.isLoading);
-    }
     final cameraOnly = ref.watch(sessionProvider.select((x) => x?.isDeliveryPerson ?? false));
     final podReady = _podReady;
     final address = [s.s('receiverAddress'), s.s('receiverContact')].nonNulls.join('\n');
 
     return [
-      if (collect != null) ...[CollectStrip(collect), const SizedBox(height: 14)],
+      // Already delivered: whatever was due was collected then.
+      if (!widget.afterDelivery) ..._paymentSection(s),
       Card(
         margin: const EdgeInsets.only(bottom: 14),
         child: Padding(
@@ -887,6 +920,49 @@ class _PodPageState extends ConsumerState<PodPage> {
           icon: const Icon(Icons.report_problem_outlined, color: AppColors.danger),
           label: const Text('Could not deliver?', style: TextStyle(color: AppColors.danger)),
         ),
+    ];
+  }
+
+  List<Widget> _paymentSection(ShipmentDetail s) {
+    final error = _collectionError;
+    if (error != null) {
+      return [
+        Card(
+          margin: const EdgeInsets.only(bottom: 14),
+          color: AppColors.tint(AppColors.danger),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
+              children: [
+                const Text(
+                  'Payment due could not be checked. Delivery is locked until it is.',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                Text(error is ApiException ? error.message : 'Something went wrong.'),
+                OutlinedButton.icon(
+                  onPressed: () => _loadCollection(s.id),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ];
+    }
+    final c = _collection;
+    if (c == null || !c.dueNow) return const [];
+    return [
+      PaymentCard(
+        key: ValueKey(c),
+        shipmentId: s.id,
+        collection: c,
+        onSettled: (p) {
+          if (mounted) setState(() => _payment = p);
+        },
+      ),
     ];
   }
 }

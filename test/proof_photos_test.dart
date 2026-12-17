@@ -90,6 +90,8 @@ class _Server {
         return (status: 200, body: ok([for (var i = 1; i <= stored; i++) _proofJson(i)]));
       case '/api/v1/me/duty':
         return (status: 200, body: ok(dutyJson())); // POD opens only on duty
+      case '/api/v1/shipment-movement/s1/collection':
+        return (status: 200, body: ok({'kind': 'NONE', 'amount': 0, 'onlineAvailable': false})); // nothing due
       case '/api/v1/shipment-movement/deliver':
         delivers.add(r);
         return (status: 200, body: ok(_shipment('DELIVERED')));

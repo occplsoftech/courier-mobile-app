@@ -57,6 +57,27 @@ Map<String, dynamic> _undelivered(int attempts, String reason, {String? note, bo
   'returnDue': attempts >= 3,
 };
 
+/// courier-service `DeliveryCollectionResponse`.
+Map<String, dynamic> _collection({
+  String kind = 'TO_PAY',
+  num amount = 450,
+  bool online = true,
+  String? status,
+  String? qr,
+  DateTime? closeBy,
+  String? paymentId,
+}) => {
+  'kind': kind,
+  'amount': amount,
+  'onlineAvailable': online,
+  'method': status == 'PAID' ? 'ONLINE' : null,
+  'status': status,
+  'qrImageUrl': qr,
+  'qrCloseBy': closeBy?.toIso8601String(),
+  'paidAt': status == 'PAID' ? '2026-12-17T10:00:00Z' : null,
+  'paymentId': paymentId,
+};
+
 /// A real decodable photo (the hand-written 1x1 PNG above is not a valid image for the stamp).
 final _jpegPhoto = Uint8List.fromList(img.encodeJpg(img.Image(width: 600, height: 400)));
 
@@ -76,7 +97,23 @@ class _Server {
     this.netAmount,
     this.permissions = const [],
     this.onDuty = true,
-  });
+    Map<String, dynamic>? collection,
+  }) : collection = collection ?? _collection(kind: 'NONE', amount: 0);
+
+  /// `GET .../collection`: what is due at delivery. Nothing by default.
+  Map<String, dynamic> collection;
+
+  /// `GET .../collection` answers 500 this many times first.
+  int collectionFailures = 0;
+  int collectionReads = 0;
+
+  /// `POST .../collection/qr` answer.
+  Map<String, dynamic>? qr;
+  final qrOpens = <RequestOptions>[];
+
+  /// `GET .../collection/status` answers in turn; the last one repeats.
+  final statuses = <Map<String, dynamic>>[];
+  int statusChecks = 0;
 
   /// Whether the caller has an open duty.
   final bool onDuty;
@@ -180,6 +217,19 @@ class _Server {
         status = 'DELIVERED';
         if (deliverTimesOut) throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
         return (status: 200, body: ok(_shipment(status: 'DELIVERED')));
+      case '/api/v1/shipment-movement/s1/collection':
+        collectionReads++;
+        if (collectionFailures > 0) {
+          collectionFailures--;
+          return (status: 500, body: errorBody('Collection could not be read'));
+        }
+        return (status: 200, body: ok(collection));
+      case '/api/v1/shipment-movement/s1/collection/qr':
+        qrOpens.add(r);
+        return (status: 200, body: ok(qr));
+      case '/api/v1/shipment-movement/s1/collection/status':
+        statusChecks++;
+        return (status: 200, body: ok(statuses.length > 1 ? statuses.removeAt(0) : statuses.first));
       case '/api/v1/me/duty':
         return (status: 200, body: ok(onDuty ? dutyJson() : null)); // POD opens only on duty
       case '/api/v1/me/locations':
@@ -1119,30 +1169,146 @@ void main() {
     });
   }
 
-  for (final (name, payment, net, text) in [
-    ('COD shows the goods amount', {'paymentModeId': 'cod', 'codAmount': 4999}, 250, 'Collect ₹4,999.00 (COD)'),
-    ('counter COD shows the freight', {'paymentModeId': 'cod', 'codAmount': null}, 250, 'Collect ₹250.00 (COD)'),
-    ('To-Pay shows the freight', {'paymentModeId': 'topay'}, 99.5, 'Collect ₹99.50 (To-Pay)'),
-    (
-      'freight that cannot be read is said so',
-      {'paymentModeId': 'topay'},
-      null,
-      'Collect at delivery (To-Pay): amount not available',
-    ),
-  ]) {
-    testWidgets('amount to collect on the POD screen: $name', (tester) async {
-      await _open(
-        tester,
-        _Server(payment: payment, netAmount: net),
-        route: '/pod?shipmentId=s1',
-      );
-      // Payment modes, then the charges, are read after the shipment shows.
-      for (var i = 0; i < 3; i++) {
-        await tester.pump(const Duration(milliseconds: 50));
-      }
-      expect(find.text(text), findsOneWidget);
+  group('payment at delivery', () {
+    final pod = {'id': 'pod-0', 'verificationStatus': 'PENDING', 'capturedAt': '2026-12-01T10:15:30Z'};
+    final closeBy = DateTime.now().toUtc().add(const Duration(minutes: 30));
+    Finder button(String label) => find.ancestor(of: find.text(label), matching: find.bySubtype<ButtonStyleButton>());
+
+    testWidgets('nothing due: no payment card, Deliver enabled', (tester) async {
+      final server = _Server(roles: ['DELIVERY_PERSON'], existingPod: pod);
+      await _open(tester, server);
+      expect(server.collectionReads, 1);
+      expect(find.text('How is the customer paying?'), findsNothing);
+      expect(tester.widget<ButtonStyleButton>(button('Complete delivery')).onPressed, isNotNull);
+      await _complete(tester);
+      expect((server.delivers.single.data as Map).containsKey('collectionMode'), isFalse);
     });
-  }
+
+    testWidgets('the amount due comes from the server, with what it is', (tester) async {
+      final server = _Server(
+        roles: ['DELIVERY_PERSON'],
+        existingPod: pod,
+        collection: _collection(kind: 'COD', amount: 4999),
+      );
+      await _open(tester, server);
+      expect(find.text('₹4,999.00'), findsOneWidget);
+      expect(find.text('COD'), findsOneWidget);
+      expect(tester.widget<ButtonStyleButton>(button('Choose payment to deliver')).onPressed, isNull);
+    });
+
+    testWidgets('cash: tick enables Deliver and sends CASH', (tester) async {
+      final server = _Server(roles: ['DELIVERY_PERSON'], existingPod: pod, collection: _collection());
+      await _open(tester, server);
+      expect(tester.widget<ButtonStyleButton>(button('Choose payment to deliver')).onPressed, isNull);
+
+      await tester.tap(find.text('Cash (or UPI to you)'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<ButtonStyleButton>(button('Choose payment to deliver')).onPressed, isNull);
+      await tester.tap(find.text('I collected ₹450.00 cash from the customer'));
+      await tester.pumpAndSettle();
+      await _complete(tester);
+
+      expect((server.delivers.single.data as Map)['collectionMode'], 'CASH');
+      expect(find.text('Delivered'), findsOneWidget);
+    });
+
+    testWidgets('online: QR shown, Deliver locked until status says paid, then sends ONLINE', (tester) async {
+      final pending = _collection(status: 'PENDING', qr: 'https://rzp.test/qr.png', closeBy: closeBy);
+      final server = _Server(roles: ['DELIVERY_PERSON'], existingPod: pod, collection: _collection())
+        ..qr = pending
+        ..statuses.addAll([pending, pending, _collection(status: 'PAID', paymentId: 'pay_1')]);
+      await _open(tester, server);
+
+      await tester.tap(find.text('Online (UPI QR)'));
+      await tester.pumpAndSettle();
+      expect(server.qrOpens, hasLength(1));
+      expect(find.text('Waiting for payment…'), findsOneWidget);
+      final qr = tester.widget<Image>(
+        find.byWidgetPredicate(
+          (w) => w is Image && w.image is NetworkImage && (w.image as NetworkImage).url.contains('rzp'),
+        ),
+      );
+      expect((qr.image as NetworkImage).url, 'https://rzp.test/qr.png');
+
+      for (var i = 0; i < 2; i++) {
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+        expect(tester.widget<ButtonStyleButton>(button('Choose payment to deliver')).onPressed, isNull);
+      }
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(server.statusChecks, 3);
+      expect(find.text('₹450.00 received online'), findsOneWidget);
+
+      await _complete(tester);
+      expect((server.delivers.single.data as Map)['collectionMode'], 'ONLINE');
+      expect(find.text('Delivered'), findsOneWidget);
+    });
+
+    testWidgets('already paid online on a later attempt: Deliver unlocked', (tester) async {
+      final server = _Server(
+        roles: ['DELIVERY_PERSON'],
+        existingPod: pod,
+        collection: _collection(status: 'PAID', paymentId: 'pay_1'),
+      );
+      await _open(tester, server);
+      expect(find.text('₹450.00 received online'), findsOneWidget);
+      expect(find.text('How is the customer paying?'), findsNothing);
+      await _complete(tester);
+      expect((server.delivers.single.data as Map)['collectionMode'], 'ONLINE');
+    });
+
+    testWidgets('online delivery whose answer was lost resumes as delivered', (tester) async {
+      final server = _Server(
+        roles: ['DELIVERY_PERSON'],
+        existingPod: pod,
+        collection: _collection(status: 'PAID', paymentId: 'pay_1'),
+        deliverTimesOut: true,
+      );
+      await _open(tester, server);
+      await _complete(tester);
+      expect(server.delivers, hasLength(1));
+      expect(find.text('Delivered'), findsOneWidget);
+      expect(find.textContaining('confirmed by the server'), findsOneWidget);
+    });
+
+    testWidgets('the server refusing an unpaid ONLINE delivery is shown as it says', (tester) async {
+      const msg = "Payment not received yet. Wait for the customer's payment or take cash.";
+      final server = _Server(
+        roles: ['DELIVERY_PERSON'],
+        existingPod: pod,
+        collection: _collection(status: 'PAID'),
+        deliverRefusal: msg,
+      );
+      await _open(tester, server);
+      server.collection = _collection(amount: 600, online: true);
+      await _complete(tester);
+      expect(find.textContaining(msg), findsOneWidget);
+      await closeResultCard(tester);
+      expect(server.collectionReads, 2, reason: 'what is due is read again');
+      expect(find.text('₹600.00'), findsOneWidget);
+      expect(find.text('How is the customer paying?'), findsOneWidget);
+    });
+
+    testWidgets('collection not readable: Deliver blocked, Retry reads it again', (tester) async {
+      final server = _Server(roles: ['DELIVERY_PERSON'], existingPod: pod)..collectionFailures = 1;
+      await _open(tester, server);
+      expect(find.textContaining('Collection could not be read'), findsOneWidget);
+      expect(find.text('Complete delivery'), findsNothing, reason: 'never read as nothing to collect');
+
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(server.collectionReads, 2);
+      expect(tester.widget<ButtonStyleButton>(button('Complete delivery')).onPressed, isNotNull);
+    });
+
+    testWidgets('after delivery nothing is collected and nothing is read', (tester) async {
+      final server = _Server(status: 'DELIVERED', collection: _collection());
+      await _open(tester, server, route: '/pod?shipmentId=s1&after=1');
+      expect(server.collectionReads, 0);
+      expect(find.text('How is the customer paying?'), findsNothing);
+    });
+  });
 
   group('Android closes the app while the camera is open', () {
     String draftJson({String target = 'pod', String userId = 'user-1', DateTime? savedAt, bool after = false}) =>
