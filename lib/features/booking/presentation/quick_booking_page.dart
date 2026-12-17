@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/auth/permissions.dart';
 import '../../../core/format.dart';
+import '../../../core/platform.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/ui.dart';
@@ -461,12 +462,15 @@ class _QuickBookingPageState extends ConsumerState<QuickBookingPage> {
               title: 'This parcel',
               icon: Icons.inventory_2_outlined,
               children: [
-                OutlinedButton.icon(
-                  onPressed: _busy ? null : _fromPhoto,
-                  icon: const Icon(Icons.document_scanner_outlined),
-                  label: const Text('Consignee from photo'),
-                ),
-                const SizedBox(height: 12),
+                // Reading text from a photo needs the phone app.
+                if (!ref.watch(runsInBrowserProvider)) ...[
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _fromPhoto,
+                    icon: const Icon(Icons.document_scanner_outlined),
+                    label: const Text('Consignee from photo'),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 _field(
                   _F.number,
                   hint: 'Auto if empty',

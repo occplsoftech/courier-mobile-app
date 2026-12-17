@@ -1,5 +1,6 @@
 import 'package:branch_ops/core/config/env.dart';
 import 'package:branch_ops/core/platform.dart';
+import 'package:branch_ops/features/duty/data/duty_location.dart';
 import 'package:branch_ops/features/wallet/application/wallet_state.dart';
 import 'package:branch_ops/features/wallet/data/wallet_models.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,6 +30,14 @@ void main() {
         'http://10.0.2.2:8080',
       );
     });
+  });
+
+  test('in the browser, duty needs no notification permission: a browser shows no on-duty notification', () async {
+    final c = ProviderContainer(overrides: [runsInBrowserProvider.overrideWithValue(true)]);
+    addTearDown(c.dispose);
+    final gps = c.read(dutyLocationSourceProvider);
+    expect(await gps.requestNotificationPermission(), isTrue);
+    expect(await gps.notificationsEnabled(), isTrue);
   });
 
   test('in the browser, online recharge says to use the Android app instead of opening Razorpay', () async {
