@@ -213,7 +213,7 @@
 - Modify: `lib/features/petty_cash/data/petty_cash_models.dart` (`cashShipments` keeps `PAID_ONLINE` rows; `CashShipment.online` flag; label "To-Pay collected"/"COD collected" + tag), `Recipient` gains `bool branchManager`
 - Modify: `lib/features/petty_cash/presentation/my_petty_cash_page.dart` (Cash / Online tag chip), `cash_entry_page.dart:371-400` (pre-select the first `branchManager` recipient instead of Branch desk when one exists; branch manager listed first), `approvals_page.dart:239` (button "Received ✓" for handovers; expenses keep "Approve")
 - Modify: `lib/features/shipments/presentation/shipment_detail_page.dart` (warning banner "Paid online, not delivered" when collection PAID and status not DELIVERED), `lib/features/dashboard/presentation/dashboard_page.dart` (branch manager tile "Paid online, not delivered (N)" when list non-empty, opens the list)
-- Test: `test/petty_cash_test.dart`, `test/shipment_detail_test.dart`, `test/dashboard_test.dart` (existing files; add cases)
+- Test: `test/petty_cash_test.dart`, `test/dashboard_test.dart` (existing; add cases), `test/shipment_detail_test.dart` (create)
 
 - [ ] **Step 1:** Failing tests: online row listed with Online tag and not added to any local cash total; cash entry pre-selects branch manager; approvals shows "Received ✓" for a handover and "Approve" for an expense; shipment detail shows the warning; dashboard tile shows count.
 - [ ] **Step 2:** run — FAIL. **Step 3:** implement. **Step 4:** full suite + analyze — PASS.
