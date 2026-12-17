@@ -3,10 +3,12 @@ import '../../../core/format.dart';
 /// What the delivery person may have to collect: To-Pay freight, COD, or nothing.
 enum CollectionKind { toPay, cod, none }
 
+/// Throws [FormatException] for any other value: an unknown kind must never read as "nothing due".
 CollectionKind _kind(Object? v) => switch (v) {
   'TO_PAY' => CollectionKind.toPay,
   'COD' => CollectionKind.cod,
-  _ => CollectionKind.none,
+  'NONE' => CollectionKind.none,
+  _ => throw FormatException('Unknown collection kind: $v'),
 };
 
 /// Server answer for a shipment's collection at delivery (`collection`, `collection/qr`, `collection/status`).
@@ -42,9 +44,17 @@ class DeliveryCollection {
   /// Money must be collected before this shipment can be delivered.
   bool get dueNow => amount > 0 && kind != CollectionKind.none;
 
-  factory DeliveryCollection.fromJson(Map<String, dynamic> j) => DeliveryCollection(
-    amount: jNum(j['amount']) ?? 0,
-    kind: _kind(j['kind']),
+  /// Throws [FormatException] on an unknown `kind`, or a missing/non-numeric `amount` for TO_PAY and COD.
+  factory DeliveryCollection.fromJson(Map<String, dynamic> j) {
+    final kind = _kind(j['kind']);
+    final amount = jNum(j['amount']);
+    if (amount == null && kind != CollectionKind.none) throw const FormatException('Collection amount missing');
+    return DeliveryCollection._(j, kind, amount ?? 0);
+  }
+
+  factory DeliveryCollection._(Map<String, dynamic> j, CollectionKind kind, num amount) => DeliveryCollection(
+    amount: amount,
+    kind: kind,
     onlineAvailable: j['onlineAvailable'] == true,
     method: jStr(j['method']),
     paid: j['status'] == 'PAID',

@@ -1,4 +1,5 @@
 import 'package:branch_ops/core/network/api_client.dart';
+import 'package:branch_ops/core/network/api_exception.dart';
 import 'package:branch_ops/features/pod/data/delivery_collection.dart';
 import 'package:branch_ops/features/pod/data/pod_repository.dart';
 import 'package:dio/dio.dart';
@@ -130,6 +131,24 @@ void main() {
     expect(list.single.shipmentNumber, 'SH-9');
     expect(list.single.amount, 300.5);
     expect(list.single.shipmentStatus, 'OUT_FOR_DELIVERY');
+  });
+
+  Future<void> expectBroken(Map<String, dynamic> json) async {
+    final adapter = FakeAdapter((r) async => (status: 200, body: ok(json)));
+    await expectLater(repo(adapter).collection('s1'), throwsA(isA<ApiException>()));
+  }
+
+  test('unknown kind is an error, never "nothing due"', () => expectBroken(collectionJson(kind: 'WHAT')));
+
+  test('TO_PAY or COD without a numeric amount is an error', () async {
+    await expectBroken(collectionJson()..remove('amount'));
+    await expectBroken(collectionJson(kind: 'COD')..['amount'] = 'abc');
+  });
+
+  test('NONE without an amount parses as not due', () async {
+    final adapter = FakeAdapter((r) async => (status: 200, body: ok(collectionJson(kind: 'NONE')..remove('amount'))));
+    final c = await repo(adapter).collection('s1');
+    expect(c.dueNow, isFalse);
   });
 
   Map<String, dynamic> body(FakeAdapter a) => a.requests.single.data as Map<String, dynamic>;

@@ -96,6 +96,9 @@ class ApiClient {
     } on TypeError {
       // Response did not have the shape this app expects (backend changed?).
       throw const ApiException(ApiErrorKind.unknown, 'Unexpected response from server.');
+    } on FormatException {
+      // Response did not have the shape this app expects (backend changed?).
+      throw const ApiException(ApiErrorKind.unknown, 'Unexpected response from server.');
     }
   }
 }
