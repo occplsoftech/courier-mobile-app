@@ -1290,6 +1290,27 @@ void main() {
       expect(find.text('How is the customer paying?'), findsOneWidget);
     });
 
+    testWidgets('a cash delivery refused because the customer paid online reads the collection again', (tester) async {
+      const msg = 'Customer already paid ₹450.00 online. Deliver as Online and return any cash taken.';
+      final server = _Server(
+        roles: ['DELIVERY_PERSON'],
+        existingPod: pod,
+        collection: _collection(),
+        deliverRefusal: msg,
+      );
+      await _open(tester, server);
+      await tester.tap(find.text('Cash (or UPI to you)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('I collected ₹450.00 cash from the customer'));
+      await tester.pumpAndSettle();
+      server.collection = _collection(status: 'PAID', paymentId: 'pay_1');
+      await _complete(tester);
+      expect(find.textContaining(msg), findsOneWidget);
+      await closeResultCard(tester);
+      expect(server.collectionReads, 2, reason: 'what is due is read again after any refusal');
+      expect(find.text('₹450.00 received online'), findsOneWidget);
+    });
+
     testWidgets('collection not readable: Deliver blocked, Retry reads it again', (tester) async {
       final server = _Server(roles: ['DELIVERY_PERSON'], existingPod: pod)..collectionFailures = 1;
       await _open(tester, server);

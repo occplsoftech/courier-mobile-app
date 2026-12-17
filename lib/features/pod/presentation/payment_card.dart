@@ -374,7 +374,7 @@ class _PaymentCardState extends ConsumerState<PaymentCard> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '${Fmt.money(_c.amount)} received online',
+                '${Fmt.money(_c.paidAmount ?? _c.amount)} received online',
                 style: const TextStyle(color: AppColors.green, fontSize: 18, fontWeight: FontWeight.w900),
               ),
               if (_c.paidAt != null) Text(Fmt.dateTime(_c.paidAt)),

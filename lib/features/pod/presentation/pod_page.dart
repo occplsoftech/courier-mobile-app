@@ -474,7 +474,7 @@ class _PodPageState extends ConsumerState<PodPage> {
     final payment = _payment;
     final paid = switch (payment) {
       PaidCash(:final amount) => ' ${Fmt.money(amount)} collected in cash.',
-      PaidOnline(:final collection) => ' ${Fmt.money(collection.amount)} paid online.',
+      PaidOnline(:final collection) => ' ${Fmt.money(collection.paidAmount ?? collection.amount)} paid online.',
       null => '',
     };
     final installation = !_needsInstallation
@@ -530,8 +530,9 @@ class _PodPageState extends ConsumerState<PodPage> {
         }
       }
       showSubmitFailure(context, e, title: 'Delivery not completed', scene: ResultScene.delivery);
-      // Refused as not paid (e.g. charges rose after the payment): read again what is due now.
-      if (payment is PaidOnline) unawaited(_loadCollection(s.id));
+      // Any refusal while money was due (paid online meanwhile, charges rose, part paid): read again what is due
+      // now and how it was paid, so the card shows the server's state rather than the stale choice.
+      if (payment != null || (_collection?.dueNow ?? false)) unawaited(_loadCollection(s.id));
     } finally {
       if (mounted) setState(() => _delivering = false);
     }

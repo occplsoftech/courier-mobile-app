@@ -18,6 +18,7 @@ DeliveryCollection _due({
   String? qr,
   DateTime? closeBy,
   String? paymentId,
+  num? paidAmount,
 }) => DeliveryCollection(
   amount: amount,
   kind: kind,
@@ -28,6 +29,7 @@ DeliveryCollection _due({
   qrCloseBy: closeBy,
   paidAt: paid ? _now : null,
   paymentId: paymentId,
+  paidAmount: paidAmount,
 );
 
 /// Answers the collection calls from queues; records how often each was called.
@@ -212,6 +214,11 @@ void main() {
     expect(find.text('₹450.00 received online'), findsOneWidget);
     expect(find.text('How is the customer paying?'), findsNothing);
     expect(settled.single, isA<PaidOnline>());
+  });
+
+  testWidgets('paid state shows the amount actually received online', (tester) async {
+    await _show(tester, _Repo(), _due(paid: true, paymentId: 'pay_9', paidAmount: 480));
+    expect(find.text('₹480.00 received online'), findsOneWidget);
   });
 
   testWidgets('polling stops when the card goes away', (tester) async {

@@ -23,6 +23,7 @@ class DeliveryCollection {
     this.qrCloseBy,
     this.paidAt,
     this.paymentId,
+    this.paidAmount,
   });
 
   final num amount;
@@ -40,6 +41,9 @@ class DeliveryCollection {
   final DateTime? qrCloseBy;
   final DateTime? paidAt;
   final String? paymentId;
+
+  /// What Razorpay actually captured (may differ from [amount]); null until paid.
+  final num? paidAmount;
 
   /// Money must be collected before this shipment can be delivered.
   bool get dueNow => amount > 0 && kind != CollectionKind.none;
@@ -62,6 +66,7 @@ class DeliveryCollection {
     qrCloseBy: jTime(j['qrCloseBy']),
     paidAt: jTime(j['paidAt']),
     paymentId: jStr(j['paymentId']),
+    paidAmount: jNum(j['paidAmount']),
   );
 }
 

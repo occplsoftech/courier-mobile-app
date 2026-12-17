@@ -65,6 +65,11 @@ void main() {
     expect(find.textContaining('₹900.00'), findsWidgets);
   });
 
+  testWidgets('the warning shows the amount actually received online', (t) async {
+    await open(t, status: 'OUT_FOR_DELIVERY', collection: {..._paid, 'paidAmount': 950});
+    expect(find.textContaining('₹950.00 received'), findsOneWidget);
+  });
+
   testWidgets('no warning once delivered', (t) async {
     await open(t, status: 'DELIVERED');
     expect(find.text('Paid online, not delivered'), findsNothing);

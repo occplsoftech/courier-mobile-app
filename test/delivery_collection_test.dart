@@ -94,7 +94,7 @@ void main() {
           collectionJson(
             method: 'ONLINE',
             status: 'PAID',
-            paidAmount: 1200,
+            paidAmount: 1250,
             paidAt: '2026-12-17T10:05:00Z',
             paymentId: 'pay_123',
           ),
@@ -107,6 +107,7 @@ void main() {
     expect(c.paid, isTrue);
     expect(c.paidAt, DateTime.utc(2026, 12, 17, 10, 5));
     expect(c.paymentId, 'pay_123');
+    expect(c.paidAmount, 1250);
   });
 
   test('paidNotDelivered parses the list', () async {

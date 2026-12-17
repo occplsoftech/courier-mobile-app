@@ -131,7 +131,7 @@ class _PaidNotDeliveredBanner extends ConsumerWidget {
                     ),
                   ),
                   Text(
-                    '${Fmt.money(c.amount)} received'
+                    '${Fmt.money(c.paidAmount ?? c.amount)} received'
                     '${c.paidAt == null ? '' : ' on ${Fmt.dateTime(c.paidAt)}'}'
                     '${c.paymentId == null ? '' : ' · ${c.paymentId}'}',
                     style: TextStyle(color: AppColors.onTint(AppColors.amber), fontSize: 12),
