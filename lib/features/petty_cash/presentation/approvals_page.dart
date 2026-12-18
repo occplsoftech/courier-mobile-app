@@ -33,7 +33,7 @@ class _PettyApprovalsPageState extends ConsumerState<PettyApprovalsPage> {
     final ok = await confirmAction(
       context,
       title: h.isExpense ? 'Approve expense' : 'Approve handover',
-      confirmLabel: 'Approve',
+      confirmLabel: h.isExpense ? 'Approve' : 'Received ✓',
       message: h.isExpense
           ? 'Approve the ${Fmt.money(h.amount)} ${h.kindText} of ${h.userName ?? 'this user'}? It comes off the cash they hold.'
           : 'Approve ${Fmt.money(h.amount)} from ${h.userName ?? 'this user'}? Confirm you have checked the proof and '
@@ -236,7 +236,7 @@ class _PettyApprovalsPageState extends ConsumerState<PettyApprovalsPage> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: JobButton.deliver(
-                          label: busy ? 'Saving…' : 'Approve',
+                          label: busy ? 'Saving…' : (h.isExpense ? 'Approve' : 'Received ✓'),
                           icon: Icons.check,
                           onPressed: _deciding != null ? null : () => _approve(h),
                         ),

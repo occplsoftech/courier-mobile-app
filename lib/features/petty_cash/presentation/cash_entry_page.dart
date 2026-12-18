@@ -47,6 +47,9 @@ class _CashEntryPageState extends ConsumerState<CashEntryPage> {
   late DateTime _date = _today;
   String _mode = 'CASH';
   String? _toUserId;
+
+  /// The user chose the recipient (or the desk) themselves: the branch manager is no longer pre-selected.
+  bool _toChosen = false;
   String? _category;
   bool _categoryMissing = false;
 
@@ -84,6 +87,14 @@ class _CashEntryPageState extends ConsumerState<CashEntryPage> {
     _shipmentFocus.addListener(() {
       if (!_shipmentFocus.hasFocus) _checkShipment();
     });
+    // A handover goes to the branch manager unless the user picks someone else.
+    if (!_expense) {
+      ref.listenManual(_recipientsProvider, (_, next) {
+        final manager = next.value?.where((p) => p.branchManager).firstOrNull;
+        if (manager == null || _toChosen || _toUserId != null || !mounted) return;
+        setState(() => _toUserId = manager.userId);
+      }, fireImmediately: true);
+    }
     // Listening keeps the figures loaded when the form is opened straight from Home.
     ref.listenManual(pettyCashProvider, (_, next) {
       final v = next.value;
@@ -369,7 +380,9 @@ class _CashEntryPageState extends ConsumerState<CashEntryPage> {
   );
 
   Widget _toCard() {
-    final people = ref.watch(_recipientsProvider).value ?? const <Recipient>[];
+    final all = ref.watch(_recipientsProvider).value ?? const <Recipient>[];
+    // Branch managers first (the sort is stable).
+    final people = [...all.where((p) => p.branchManager), ...all.where((p) => !p.branchManager)];
     return SectionCard(
       title: 'Hand over to',
       icon: Icons.person_outline,
@@ -379,24 +392,18 @@ class _CashEntryPageState extends ConsumerState<CashEntryPage> {
           spacing: 8,
           runSpacing: 8,
           children: [
+            for (final p in people.where((p) => p.branchManager)) _person(p),
             ColourPick(
               label: 'Branch desk',
               icon: Icons.storefront_outlined,
               color: AppColors.primary,
               selected: _toUserId == null,
-              onTap: () => setState(() => _toUserId = null),
+              onTap: () => setState(() {
+                _toChosen = true;
+                _toUserId = null;
+              }),
             ),
-            for (final p in people)
-              ColourPick(
-                label: p.name,
-                color: personColor(p.userId),
-                leading: PersonDot(p.name, color: _toUserId == p.userId ? Colors.white24 : personColor(p.userId)),
-                selected: _toUserId == p.userId,
-                onTap: () => setState(() {
-                  _toUserId = p.userId;
-                  _photoMissing = false;
-                }),
-              ),
+            for (final p in people.where((p) => !p.branchManager)) _person(p),
           ],
         ),
         const SizedBox(height: 8),
@@ -410,6 +417,18 @@ class _CashEntryPageState extends ConsumerState<CashEntryPage> {
       ],
     );
   }
+
+  Widget _person(Recipient p) => ColourPick(
+    label: p.name,
+    color: personColor(p.userId),
+    leading: PersonDot(p.name, color: _toUserId == p.userId ? Colors.white24 : personColor(p.userId)),
+    selected: _toUserId == p.userId,
+    onTap: () => setState(() {
+      _toChosen = true;
+      _toUserId = p.userId;
+      _photoMissing = false;
+    }),
+  );
 
   Widget _modeCard() => SectionCard(
     title: 'Mode',

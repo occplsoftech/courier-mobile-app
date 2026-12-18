@@ -91,4 +91,62 @@ void main() {
       throwsA(isA<ApiException>()),
     );
   });
+
+  group('paid online, not delivered tile', () {
+    Future<FakeResponse> home(RequestOptions r, {Object? list, bool fail = false}) async {
+      if (r.path == '/api/v1/shipment-movement/collections/paid-not-delivered') {
+        return fail ? (status: 500, body: errorBody('down')) : (status: 200, body: ok(list));
+      }
+      return (status: 200, body: ok(<String, dynamic>{}));
+    }
+
+    final two = [
+      {
+        'shipmentId': 's1',
+        'shipmentNumber': 'BK-1',
+        'amount': 900,
+        'paidAt': '2026-12-09T09:30:00Z',
+        'paymentId': 'pay_1',
+        'shipmentStatus': 'OUT_FOR_DELIVERY',
+      },
+      {
+        'shipmentId': 's2',
+        'shipmentNumber': 'BK-2',
+        'amount': 150,
+        'paidAt': '2026-12-09T10:30:00Z',
+        'paymentId': 'pay_2',
+        'shipmentStatus': 'OUT_FOR_DELIVERY',
+      },
+    ];
+
+    testWidgets('a branch manager sees the count and the list opens', (t) async {
+      await pumpSignedInApp(t, (r) => home(r, list: two), roles: const ['BRANCH_MANAGER']);
+      expect(find.text('Paid online, not delivered (2)'), findsOneWidget);
+      await t.tap(find.text('Paid online, not delivered (2)'));
+      await t.pumpAndSettle();
+      expect(find.text('BK-1'), findsOneWidget);
+      expect(find.text('BK-2'), findsOneWidget);
+      expect(find.textContaining('₹900.00'), findsOneWidget);
+    });
+
+    testWidgets('an empty list shows no tile', (t) async {
+      await pumpSignedInApp(t, (r) => home(r, list: <Object>[]), roles: const ['BRANCH_MANAGER']);
+      expect(find.textContaining('Paid online, not delivered'), findsNothing);
+    });
+
+    testWidgets('a failed call shows no tile', (t) async {
+      await pumpSignedInApp(t, (r) => home(r, fail: true), roles: const ['BRANCH_MANAGER']);
+      expect(find.textContaining('Paid online, not delivered'), findsNothing);
+    });
+
+    testWidgets('someone without branch cash tiles never asks', (t) async {
+      final asked = <String>[];
+      await pumpSignedInApp(t, (r) {
+        asked.add(r.path);
+        return home(r, list: two);
+      });
+      expect(find.textContaining('Paid online, not delivered'), findsNothing);
+      expect(asked, isNot(contains('/api/v1/shipment-movement/collections/paid-not-delivered')));
+    });
+  });
 }
