@@ -17,9 +17,9 @@ const _mapColor = Color(0xFF0A6D67);
 const _ink = Color(0xFF1E2140);
 const _muted = Color(0xFF5D6285);
 
-enum _Tab { pending, delivered, pod }
+enum _Tab { pending, pod }
 
-/// My Deliveries on My Work (Design A): three big colour tabs with counts, and the chosen tab's cards below.
+/// My Deliveries on My Work (Design A): two big colour tabs with counts (no Delivered list for a delivery partner), and the chosen tab's cards below.
 class MyDeliveriesTabs extends ConsumerStatefulWidget {
   const MyDeliveriesTabs({super.key});
 
@@ -58,18 +58,8 @@ class _MyDeliveriesTabsState extends ConsumerState<MyDeliveriesTabs> {
             ),
             const SizedBox(width: 8),
             _TabButton(
-              key: const Key('tab-delivered'),
-              label: 'Delivered',
-              icon: Icons.check_circle_outline,
-              count: d.deliveredCount,
-              color: _deliveredColor,
-              selected: _tab == _Tab.delivered,
-              onTap: () => setState(() => _tab = _Tab.delivered),
-            ),
-            const SizedBox(width: 8),
-            _TabButton(
               key: const Key('tab-pod'),
-              label: 'POD',
+              label: 'PENDING POD',
               icon: Icons.photo_camera_outlined,
               count: d.podPendingCount,
               color: _podColor,
@@ -86,7 +76,6 @@ class _MyDeliveriesTabsState extends ConsumerState<MyDeliveriesTabs> {
           AsyncLoading() when async.value == null => [const Padding(padding: EdgeInsets.all(24), child: LoadingView())],
           _ => switch (_tab) {
             _Tab.pending => _pending(d.pending),
-            _Tab.delivered => _delivered(d.delivered),
             _Tab.pod => _pod(d.podPending),
           },
         },
@@ -120,44 +109,6 @@ class _MyDeliveriesTabsState extends ConsumerState<MyDeliveriesTabs> {
           ],
         ),
     ];
-  }
-
-  List<Widget> _delivered(List<DeliveryItem> items) {
-    if (items.isEmpty) return const [_Empty(icon: Icons.inbox_outlined, text: 'No deliveries in the last 7 days')];
-    final out = <Widget>[];
-    final groups = <DateTime, List<DeliveryItem>>{};
-    for (final i in items) {
-      final day = DateUtils.dateOnly((i.deliveredAt ?? DateTime.now()).toLocal());
-      groups.putIfAbsent(day, () => []).add(i);
-    }
-    for (final e in groups.entries) {
-      out.add(
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 8, 4, 6),
-          child: Text(
-            '${_dayLabel(e.key)} · ${e.value.length}',
-            style: const TextStyle(color: _muted, fontWeight: FontWeight.w600),
-          ),
-        ),
-      );
-      for (final i in e.value) {
-        out.add(
-          _Card(
-            color: _deliveredColor,
-            title: i.receiverName ?? i.number,
-            chip: _podChip(i.podState),
-            lines: [
-              [
-                i.number,
-                if (i.deliveredAt != null) TimeOfDay.fromDateTime(i.deliveredAt!.toLocal()).format(context),
-              ].join(' · '),
-              if (i.podState == PodState.rejected && i.podReason != null) 'Rejected: ${i.podReason}',
-            ],
-          ),
-        );
-      }
-    }
-    return out;
   }
 
   List<Widget> _pod(List<DeliveryItem> items) {
@@ -200,21 +151,6 @@ class _MyDeliveriesTabsState extends ConsumerState<MyDeliveriesTabs> {
           ),
     ];
   }
-
-  static String _dayLabel(DateTime day) {
-    final today = DateUtils.dateOnly(DateTime.now());
-    if (day == today) return 'Today';
-    if (day == today.subtract(const Duration(days: 1))) return 'Yesterday';
-    return Fmt.date(day);
-  }
-
-  static _Chip _podChip(PodState? s) => switch (s) {
-    PodState.approved => const _Chip('POD approved', _deliveredColor, Color(0xFFE7F5EC)),
-    PodState.checking => const _Chip('Checking', _callColor, Color(0xFFE8F0FF)),
-    PodState.rejected => const _Chip('Rejected', _rejectedColor, Color(0xFFFDECEC)),
-    PodState.notNeeded => const _Chip('Not needed', _muted, Color(0xFFEDEEF4)),
-    _ => const _Chip('No photo', _podColor, Color(0xFFF1EAFE)),
-  };
 }
 
 class _TabButton extends StatelessWidget {
