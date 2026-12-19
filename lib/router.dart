@@ -63,6 +63,10 @@ const _deliveryPersonRoutes = ['/home', '/attendance', '/drs/run', '/drs/self', 
 
 /// Release 2: a delivery person opens a run or POD only while on duty. A POD for a shipment he already
 /// delivered (`/pod?after=1`) is paperwork, not a delivery: it may be uploaded off duty.
+/// Booking, for a delivery person who has been given the booking permission: a cash booking (paid to him, handed
+/// over to the branch manager like his delivery cash) or a credit client's parcel.
+const _deliveryPersonBookingRoutes = ['/bookings/new', '/bookings/quick', '/bookings/done'];
+
 const _onDutyRoutes = ['/drs/run', '/drs/self', '/pod'];
 
 /// App-wide messenger, so a redirect can explain itself.
@@ -70,6 +74,7 @@ final rootMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
 bool _allowed(Session session, String location) {
   if (session.isDeliveryPerson) {
+    if (_deliveryPersonBookingRoutes.contains(location)) return session.can(Permissions.shipmentCreate);
     return _deliveryPersonRoutes.contains(location) ||
         location.startsWith('/shipments/') ||
         location.startsWith('/petty-cash/');

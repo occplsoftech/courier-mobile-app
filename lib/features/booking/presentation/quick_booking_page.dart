@@ -20,8 +20,16 @@ import '../data/party_text.dart';
 import 'booking_page.dart';
 import 'photo_details.dart';
 
-/// The roles that see Quick Booking on the web branch login (the counter desk and its managers), when they can book.
-const quickBookingRoles = {'COMPANY_ADMIN', 'BRANCH_MANAGER', 'HUB_MANAGER', 'BOOKING_OPERATOR'};
+/// The roles that see Quick Booking on the web branch login (the counter desk and its managers), when they can book,
+/// and the delivery boy who has been given the booking permission (a credit client's parcel, picked up on his round).
+const quickBookingRoles = {
+  'COMPANY_ADMIN',
+  'BRANCH_MANAGER',
+  'HUB_MANAGER',
+  'BOOKING_OPERATOR',
+  'DELIVERY_OPERATOR',
+  'DELIVERY_PERSON',
+};
 
 bool canQuickBook(Session? s) =>
     s != null && s.can(Permissions.shipmentCreate) && s.roles.any(quickBookingRoles.contains);

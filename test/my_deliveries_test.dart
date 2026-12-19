@@ -112,11 +112,13 @@ void main() {
 
     setUp(() => body = full());
 
-    testWidgets('shows three tabs with counts', (t) async {
+    testWidgets('shows two tabs with counts: Pending and PENDING POD, no Delivered', (t) async {
       await open(t);
       expect(find.byKey(const Key('tab-pending')), findsOneWidget);
       expect(find.descendant(of: find.byKey(const Key('tab-pending')), matching: find.text('2')), findsOneWidget);
-      expect(find.descendant(of: find.byKey(const Key('tab-delivered')), matching: find.text('3')), findsOneWidget);
+      expect(find.byKey(const Key('tab-delivered')), findsNothing);
+      expect(find.text('Delivered'), findsNothing);
+      expect(find.descendant(of: find.byKey(const Key('tab-pod')), matching: find.text('PENDING POD')), findsOneWidget);
       expect(find.descendant(of: find.byKey(const Key('tab-pod')), matching: find.text('2')), findsOneWidget);
     });
 
@@ -129,15 +131,6 @@ void main() {
       expect(find.text('Call'), findsOneWidget);
       expect(find.textContaining('S-p1'), findsOneWidget, reason: 'the shipment no. is shown, not the AWB');
       expect(find.textContaining('AWB-p1'), findsNothing);
-    });
-
-    testWidgets('delivered grouped by day', (t) async {
-      await open(t);
-      await t.tap(find.byKey(const Key('tab-delivered')));
-      await t.pumpAndSettle();
-      expect(find.text('Today · 1'), findsOneWidget);
-      expect(find.text('Yesterday · 1'), findsOneWidget);
-      expect(find.text('POD approved'), findsOneWidget);
     });
 
     testWidgets('POD tab lists rejected first with reason', (t) async {

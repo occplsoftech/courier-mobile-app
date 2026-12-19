@@ -32,13 +32,20 @@ Session _session(List<String> roles, {List<String> permissions = const ['SHIPMEN
 void main() {
   group('who sees Quick booking (as on the web branch login)', () {
     test('managers and booking operators who can book', () {
-      for (final role in ['COMPANY_ADMIN', 'BRANCH_MANAGER', 'HUB_MANAGER', 'BOOKING_OPERATOR']) {
+      for (final role in [
+        'COMPANY_ADMIN',
+        'BRANCH_MANAGER',
+        'HUB_MANAGER',
+        'BOOKING_OPERATOR',
+        'DELIVERY_OPERATOR',
+        'DELIVERY_PERSON',
+      ]) {
         expect(canQuickBook(_session([role])), isTrue, reason: role);
       }
     });
 
     test('not other roles, and not without the booking permission', () {
-      expect(canQuickBook(_session(['DELIVERY_OPERATOR'])), isFalse);
+      expect(canQuickBook(_session(['DELIVERY_OPERATOR'], permissions: ['DELIVERY_READ'])), isFalse);
       expect(canQuickBook(_session(['ACCOUNTS'])), isFalse);
       expect(canQuickBook(_session(['BRANCH_MANAGER'], permissions: ['SHIPMENT_READ'])), isFalse);
       expect(canQuickBook(null), isFalse);
