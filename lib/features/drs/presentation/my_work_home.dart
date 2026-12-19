@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/auth/permissions.dart';
 import '../../../core/format.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/ui.dart';
+import '../../auth/application/auth_controller.dart';
 import '../../duty/application/duty_controller.dart';
 import '../../duty/presentation/duty_card.dart';
 import '../data/drs_repository.dart';
@@ -48,6 +50,31 @@ class MyWorkHome extends ConsumerWidget {
                   colors: const [AppColors.primary, AppColors.primaryDark],
                   onPressed: () => context.push('/drs/self'),
                 ),
+                // Only for a delivery boy the admin has given the booking permission to.
+                if (ref.watch(sessionProvider.select((x) => x?.can(Permissions.shipmentCreate) ?? false))) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: JobButton(
+                          label: 'Cash booking',
+                          icon: Icons.payments_outlined,
+                          colors: const [AppColors.teal, AppColors.teal],
+                          onPressed: () => context.push('/bookings/new'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: JobButton(
+                          label: 'Credit booking',
+                          icon: Icons.bolt,
+                          colors: const [AppColors.amber, AppColors.amber],
+                          onPressed: () => context.push('/bookings/quick'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 4),
                 const MyDeliveriesTabs(),
                 const GroupHeading("Today's runs"),

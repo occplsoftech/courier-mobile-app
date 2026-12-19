@@ -240,6 +240,45 @@ void main() {
     expect(find.text('No runs assigned today'), findsOneWidget);
   });
 
+  group('booking for a delivery person', () {
+    testWidgets('without the booking permission there are no booking buttons and the routes go home', (t) async {
+      final c = await pumpSignedInApp(
+        t,
+        server(),
+        roles: const ['DELIVERY_PERSON'],
+        permissions: _perms,
+        overrides: _onDuty(),
+      );
+      expect(find.text('Cash booking'), findsNothing);
+      expect(find.text('Credit booking'), findsNothing);
+      c.read(routerProvider).go('/bookings/new');
+      await t.pumpAndSettle();
+      expect(c.read(routerProvider).state.matchedLocation, '/home');
+      c.read(routerProvider).go('/bookings/quick');
+      await t.pumpAndSettle();
+      expect(c.read(routerProvider).state.matchedLocation, '/home');
+    });
+
+    testWidgets('with the booking permission: Cash booking and Credit booking open the booking screens', (t) async {
+      final c = await pumpSignedInApp(
+        t,
+        server(),
+        roles: const ['DELIVERY_PERSON'],
+        permissions: [..._perms, 'SHIPMENT_CREATE'],
+        overrides: _onDuty(),
+      );
+      expect(find.text('Cash booking'), findsOneWidget);
+      expect(find.text('Credit booking'), findsOneWidget);
+      c.read(routerProvider).go('/bookings/new');
+      await t.pump(const Duration(seconds: 1));
+      expect(c.read(routerProvider).state.matchedLocation, '/bookings/new');
+      c.read(routerProvider).go('/bookings/quick');
+      await t.pump(const Duration(seconds: 1));
+      expect(c.read(routerProvider).state.matchedLocation, '/bookings/quick');
+      await t.pump(const Duration(seconds: 1));
+    });
+  });
+
   testWidgets('booking route redirects home', (t) async {
     final c = await pumpSignedInApp(
       t,
