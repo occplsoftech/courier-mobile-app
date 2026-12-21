@@ -22,6 +22,11 @@
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
             android:value="barcode,ocr,ocr_devanagari" />
+        <!-- Push (FCM): a pushed notification without its own channel goes to "New DRS" (created by the app,
+             lib/features/push). POST_NOTIFICATIONS above also covers these. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="drs_assigned" />
         <!-- geolocator's foreground service (also in the plugin manifest; declared here so the
              location type is explicit). -->
         <service
