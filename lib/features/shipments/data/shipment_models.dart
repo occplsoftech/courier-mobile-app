@@ -362,6 +362,38 @@ class PodInfo {
     deliveryDate: jTime(j['deliveryDate']),
     remark: jStr(j['remark']),
   );
+
+  /// Proof on the shipment itself (`ShipmentResponse.podPhotoUrl` / `podSignatureUrl` / `deliveredAt`).
+  /// Office staff who deliver from the web with a photo store only that, no verification record.
+  /// Null when the shipment carries no photo or signature.
+  static PodInfo? fromShipment(ShipmentDetail shipment) {
+    final photo = shipment.s('podPhotoUrl');
+    final signature = shipment.s('podSignatureUrl');
+    if (photo == null && signature == null) return null;
+    return PodInfo(photoUrl: photo, signatureUrl: signature, deliveryDate: shipment.t('deliveredAt'));
+  }
+
+  /// This verification, with what it lacks (photo, signature, date) taken from [shipment].
+  /// Null when neither has a photo, a signature or a status to show.
+  static PodInfo? merge(PodInfo? verification, ShipmentDetail shipment) {
+    final fallback = fromShipment(shipment);
+    if (verification == null) return fallback;
+    final merged = PodInfo(
+      photoUrl: verification.photoUrl ?? fallback?.photoUrl,
+      signatureUrl: verification.signatureUrl ?? fallback?.signatureUrl,
+      verificationStatus: verification.verificationStatus,
+      entryStatus: verification.entryStatus,
+      deliveryDate: verification.deliveryDate ?? fallback?.deliveryDate ?? shipment.t('deliveredAt'),
+      remark: verification.remark,
+    );
+    final empty =
+        merged.photoUrl == null &&
+        merged.signatureUrl == null &&
+        merged.verificationStatus == null &&
+        merged.entryStatus == null &&
+        merged.remark == null;
+    return empty ? null : merged;
+  }
 }
 
 /// Why a delivery attempt failed (courier-service `UndeliveredReason`). [other] needs a note.
