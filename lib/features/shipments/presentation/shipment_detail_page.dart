@@ -395,17 +395,27 @@ class ShipmentViewBody extends ConsumerWidget {
               InfoRow('Status', [p.entryStatus, p.verificationStatus].nonNulls.join(' · ')),
               InfoRow('Delivery date', Fmt.date(p.deliveryDate)),
               if (p.remark != null) InfoRow('Remark', p.remark),
-              if (p.photoUrl != null)
+              if (p.photoUrl case final url?)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(8),
-                    child: Image.network(
-                      p.photoUrl!,
+                    child: ServerImage(
+                      url,
                       height: 200,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => const Text('POD image could not be loaded.'),
+                      error: const Text('POD image could not be loaded.'),
                     ),
+                  ),
+                ),
+              if (p.signatureUrl case final url?)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: ServerImage(
+                    url,
+                    height: 100,
+                    fit: BoxFit.contain,
+                    error: const Text('Signature could not be loaded.'),
                   ),
                 ),
             ],
@@ -540,6 +550,33 @@ class _LinkTile extends StatelessWidget {
     trailing: onTap == null ? null : const Icon(Icons.chevron_right),
     onTap: onTap,
   );
+}
+
+/// Full URL of a file and, for one on our own server (a relative path or under [Env.apiBaseUrl]),
+/// the signed-in user's token, which those downloads need.
+({String url, Map<String, String>? headers}) serverFile(String raw, String? token) {
+  final relative = raw.startsWith('/');
+  final ours = relative || raw.startsWith(Env.apiBaseUrl);
+  return (
+    url: relative ? '${Env.apiBaseUrl}$raw' : raw,
+    headers: ours && token != null ? {'Authorization': 'Bearer $token'} : null,
+  );
+}
+
+/// An image from our API (with the Bearer token) or from anywhere else (as-is).
+class ServerImage extends ConsumerWidget {
+  const ServerImage(this.url, {super.key, this.height, this.fit, required this.error});
+
+  final String url;
+  final double? height;
+  final BoxFit? fit;
+  final Widget error;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final f = serverFile(url, ref.watch(sessionProvider)?.accessToken);
+    return Image.network(f.url, headers: f.headers, height: height, fit: fit, errorBuilder: (_, _, _) => error);
+  }
 }
 
 /// Opens a shipment file: images in the app, other files (PDF, ...) in the phone's viewer.

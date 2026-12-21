@@ -182,7 +182,8 @@ class ShipmentRepository {
       exceptions: (results[1] as List<ShipmentExceptionEvent>?) ?? const [],
       charges: results[2] as Charges?,
       deliveryRun: results[3] as DeliveryRun?,
-      pod: results[4] as PodInfo?,
+      // Delivered from the staff web with a photo: no verification record, only the shipment's POD photo.
+      pod: delivered ? PodInfo.merge(results[4] as PodInfo?, shipment) : null,
       files: files,
       sheets: sheets,
     );
