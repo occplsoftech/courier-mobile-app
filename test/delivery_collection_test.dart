@@ -52,6 +52,12 @@ void main() {
     expect(c.qrCloseBy, isNull);
   });
 
+  test('podPhotoRequired: false only when the server says false; missing reads as required', () {
+    expect(DeliveryCollection.fromJson({...collectionJson(), 'podPhotoRequired': false}).podPhotoRequired, isFalse);
+    expect(DeliveryCollection.fromJson({...collectionJson(), 'podPhotoRequired': true}).podPhotoRequired, isTrue);
+    expect(DeliveryCollection.fromJson(collectionJson()).podPhotoRequired, isTrue);
+  });
+
   test('NONE kind and zero amount are not due', () async {
     final none = DeliveryCollection.fromJson(collectionJson(amount: 0, kind: 'NONE', onlineAvailable: false));
     expect(none.kind, CollectionKind.none);

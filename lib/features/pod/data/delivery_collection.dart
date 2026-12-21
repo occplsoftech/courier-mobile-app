@@ -24,6 +24,7 @@ class DeliveryCollection {
     this.paidAt,
     this.paymentId,
     this.paidAmount,
+    this.podPhotoRequired = true,
   });
 
   final num amount;
@@ -44,6 +45,10 @@ class DeliveryCollection {
 
   /// What Razorpay actually captured (may differ from [amount]); null until paid.
   final num? paidAmount;
+
+  /// The company setting "POD photo required": the delivery person must upload the POD photo before Delivered.
+  /// A server that does not send it (older than the setting) is read as required, its rule then.
+  final bool podPhotoRequired;
 
   /// Money has reached the company online for this shipment: paid in full, or captured on a row that went back to
   /// pending (part payment, or the charges rose after the customer paid). Refund if the parcel is not delivered.
@@ -71,6 +76,7 @@ class DeliveryCollection {
     paidAt: jTime(j['paidAt']),
     paymentId: jStr(j['paymentId']),
     paidAmount: jNum(j['paidAmount']),
+    podPhotoRequired: j['podPhotoRequired'] != false,
   );
 }
 
