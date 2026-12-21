@@ -116,9 +116,9 @@ class _Body extends ConsumerWidget {
 
     final jobs = [
       if (can(Permissions.shipmentCreate))
-        job('Book', Icons.add_box_outlined, AppColors.primary, () => open('/bookings/new')),
+        job('Cash booking', Icons.payments_outlined, AppColors.primary, () => open('/bookings/new')),
       // As on the web branch login: a credit client's parcels, one after another.
-      if (canQuickBook(session)) job('Quick book', Icons.bolt, AppColors.amber, () => open('/bookings/quick')),
+      if (canQuickBook(session)) job('Quick booking', Icons.bolt, AppColors.amber, () => open('/bookings/quick')),
       if (can(Permissions.manifestRead))
         job('Receive', Icons.move_to_inbox_outlined, AppColors.teal, () => tab('/delivery')),
       if (can(Permissions.manifestCreate))

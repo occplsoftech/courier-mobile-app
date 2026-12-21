@@ -146,7 +146,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('12'), findsOneWidget, reason: 'booked today');
-    expect(find.text('Book'), findsOneWidget);
+    expect(find.text('Cash booking'), findsOneWidget);
+    expect(find.text('Book'), findsNothing, reason: 'renamed to Cash booking');
     expect(find.text('Find a shipment'), findsOneWidget);
     expect(find.text('Dispatch'), findsNothing, reason: 'no MANIFEST_DISPATCH permission');
   });
