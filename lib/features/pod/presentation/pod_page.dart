@@ -455,6 +455,10 @@ class _PodPageState extends ConsumerState<PodPage> {
   Future<void> _complete() async {
     final s = _shipment;
     if (s == null || _delivering) return;
+    if (_receiver.text.trim().isEmpty) {
+      showFailure(context, const ApiException(ApiErrorKind.validation, 'Enter who received the shipment.'));
+      return;
+    }
     if (_proof?.hasPending ?? false) {
       final deliver = await showDialog<bool>(
         context: context,
@@ -640,12 +644,19 @@ class _PodPageState extends ConsumerState<PodPage> {
     return _pod != null && _pod!.readyFor(deliveryPerson: deliveryPerson) && !_replacing;
   }
 
+  /// The company does not require the POD photo (Company Settings → Shipment): Deliver is offered before a photo.
+  /// Unknown until the collection is read, and never after delivery (that page only uploads a missing POD).
+  bool get _podOptional => !widget.afterDelivery && _collection != null && !_collection!.podPhotoRequired;
+
+  /// Deliver can be offered: the POD is on file, or the photo is optional and none is waiting to be uploaded.
+  bool get _canDeliver => _podReady || (_podOptional && _photo == null);
+
   /// The next step, always in the same place. When it cannot be taken yet, it says what is missing.
   Widget _finishButton() {
     if (_podReady && widget.afterDelivery) {
       return JobButton.deliver(onPressed: () => context.pop(), icon: Icons.check, label: 'Done');
     }
-    if (_podReady) {
+    if (_canDeliver && !widget.afterDelivery) {
       final missing = _needsInstallation && _installed == null;
       final unpaid = _paymentPending;
       return JobButton.deliver(
@@ -661,7 +672,9 @@ class _PodPageState extends ConsumerState<PodPage> {
                   : 'Choose payment to deliver'
             : missing
             ? 'Choose installation to finish'
-            : 'Complete delivery',
+            : _podReady
+            ? 'Complete delivery'
+            : 'Mark delivered',
       );
     }
     return FilledButton.icon(
@@ -865,6 +878,17 @@ class _PodPageState extends ConsumerState<PodPage> {
             ),
           ),
         _photoArea(cameraOnly: cameraOnly),
+        if (!widget.afterDelivery && _collection != null)
+          Padding(
+            key: const Key('pod-photo-note'),
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Text(
+              _collection!.podPhotoRequired
+                  ? 'POD photo required: upload it to complete the delivery.'
+                  : 'POD photo optional: you can mark delivered without it.',
+              style: const TextStyle(color: AppColors.textSecondary),
+            ),
+          ),
         if (_replacing)
           TextButton(onPressed: () => setState(() => _replacing = false), child: const Text('Keep the existing POD')),
       ],
@@ -887,7 +911,7 @@ class _PodPageState extends ConsumerState<PodPage> {
           cameraOnly: cameraOnly,
           pick: _picker(PodPhotoTarget.proof),
         ),
-      if (podReady && !widget.afterDelivery) ...[
+      if (_canDeliver && !widget.afterDelivery) ...[
         const SizedBox(height: 12),
         TextField(
           controller: _remarks,

@@ -764,6 +764,72 @@ void main() {
     });
   });
 
+  group('POD photo optional (company setting)', () {
+    Map<String, dynamic> optional() => {..._collection(kind: 'NONE', amount: 0), 'podPhotoRequired': false};
+
+    testWidgets('a delivery person can mark delivered before any photo; the camera stays offered', (tester) async {
+      final server = _Server(roles: ['DELIVERY_PERSON'], collection: optional());
+      await _open(tester, server);
+
+      expect(find.text('POD photo optional: you can mark delivered without it.'), findsOneWidget);
+      expect(find.text('Take delivery photo'), findsOneWidget);
+      await tester.tap(find.text('Mark delivered'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Complete'));
+      await tester.pumpAndSettle();
+
+      expect(server.delivers, hasLength(1));
+      expect(server.uploads, isEmpty, reason: 'no POD photo was sent');
+      final body = server.delivers.single.data as Map;
+      expect(body['photoUrl'], isNull);
+      expect(body['signatureUrl'], isNull);
+    });
+
+    testWidgets('a photo taken but not uploaded is uploaded first', (tester) async {
+      final server = _Server(roles: ['DELIVERY_PERSON'], collection: optional());
+      await _open(tester, server);
+      await tester.tap(find.text('Take delivery photo'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Upload POD'), findsOneWidget);
+      expect(find.text('Mark delivered'), findsNothing);
+    });
+
+    testWidgets('mark delivered still needs who received it', (tester) async {
+      final server = _Server(roles: ['DELIVERY_PERSON'], collection: optional());
+      await _open(tester, server);
+      await tester.enterText(find.widgetWithText(TextField, 'Received by'), '');
+      await tester.tap(find.text('Mark delivered'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Enter who received the shipment.'), findsOneWidget);
+      expect(server.delivers, isEmpty);
+    });
+
+    testWidgets('required (the server says so) keeps the photo step and says why', (tester) async {
+      final server = _Server(
+        roles: ['DELIVERY_PERSON'],
+        collection: {
+          ..._collection(kind: 'NONE', amount: 0),
+          'podPhotoRequired': true,
+        },
+      );
+      await _open(tester, server);
+
+      expect(find.text('Mark delivered'), findsNothing);
+      expect(find.text('Take a photo to finish'), findsOneWidget);
+      expect(find.text('POD photo required: upload it to complete the delivery.'), findsOneWidget);
+    });
+
+    testWidgets('a server that does not send the setting is read as required', (tester) async {
+      final server = _Server(roles: ['DELIVERY_PERSON']);
+      await _open(tester, server);
+
+      expect(find.text('Mark delivered'), findsNothing);
+      expect(find.text('Take a photo to finish'), findsOneWidget);
+    });
+  });
+
   group('POD after delivery', () {
     testWidgets('after-delivery upload does not call deliver', (tester) async {
       final server = _Server(status: 'DELIVERED');
