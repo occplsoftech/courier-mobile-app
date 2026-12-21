@@ -36,7 +36,7 @@ void main() {
     expect(find.text('Test Couriers'), findsOneWidget);
     expect(find.text('Shipment Search'), findsWidgets);
     expect(find.text('Track Shipment'), findsOneWidget);
-    expect(find.text('Shipment Booking'), findsNothing, reason: 'no SHIPMENT_CREATE');
+    expect(find.text('Cash Booking'), findsNothing, reason: 'no SHIPMENT_CREATE');
     expect(find.text('Manifest Finalize'), findsNothing);
     expect(find.text('Wallet ₹12,500.50'), findsOneWidget);
 
@@ -68,7 +68,7 @@ void main() {
     );
     await tester.tap(find.byTooltip('Menu'));
     await tester.pumpAndSettle();
-    expect(find.text('Shipment Booking'), findsOneWidget);
+    expect(find.text('Cash Booking'), findsOneWidget);
     expect(find.text('Quick Booking'), findsNothing);
   });
 

@@ -45,10 +45,11 @@ class _Item {
   final bool vendor;
 }
 
-/// Same items, names and order as the web app's Operations menu, filtered by permission.
+/// Same items and order as the web app's Operations menu, filtered by permission. Booking is named Cash Booking,
+/// as on the Home tiles.
 const _operations = [
   _Item(
-    'Shipment Booking',
+    'Cash Booking',
     Icons.add_box_outlined,
     '/bookings/new',
     permission: Permissions.shipmentCreate,

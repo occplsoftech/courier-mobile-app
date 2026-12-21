@@ -113,7 +113,7 @@ class _BookingsListPageState extends ConsumerState<BookingsListPage> {
                   if (mounted) await _reload();
                 },
                 icon: const Icon(Icons.add),
-                label: const Text('Book'),
+                label: const Text('Cash booking'),
               ),
             )
           : null,
