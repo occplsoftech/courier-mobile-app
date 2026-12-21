@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/network/auth_interceptor.dart';
 import '../../../core/storage/secure_store.dart';
+import '../../push/application/push_setup.dart';
 import '../data/auth_repository.dart';
 import '../data/session.dart';
 
@@ -124,6 +125,8 @@ class AuthController extends Notifier<AuthState> implements TokenSource {
   Future<String?> lastCompanyCode() => _store.readCompanyCode();
 
   Future<void> logout() async {
+    // While still signed in, so the call is authorised: this phone stops getting the person's pushes.
+    if (_session != null) await ref.read(pushRegistrarProvider).signingOut();
     final session = _session;
     state = const AuthSignedOut();
     await _store.clearRefreshToken();

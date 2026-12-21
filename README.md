@@ -30,6 +30,11 @@ flutter run --dart-define=API_BASE_URL=https://<dev-server> --dart-define=APP_EN
 the same computer, seen from the Android emulator). `APP_ENV=dev` logs request method, path and status only; never
 headers, bodies or tokens.
 
+## Push notifications
+
+"New DRS assigned" pushes need `android/app/google-services.json` from Firebase; without it the app builds and push is
+off. See [docs/push-notifications.md](docs/push-notifications.md).
+
 ## Release build
 
 ### 1. Signing key (once)
