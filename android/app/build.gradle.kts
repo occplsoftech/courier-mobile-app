@@ -6,6 +6,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Push notifications (Firebase Cloud Messaging): the google-services plugin needs app/google-services.json from the
+// Firebase console. Without the file the app still builds and push is simply off (see docs/push-notifications.md).
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 // Release signing: android/key.properties (never committed) points at the upload keystore.
 // Without it, release builds fall back to the debug key: fine for testing, not for Play Store.
 val keystoreProperties = Properties().apply {
@@ -19,6 +25,8 @@ android {
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        // flutter_local_notifications uses java.time on older Android versions.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -78,6 +86,7 @@ flutter {
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     // Reads customer details from a photo, on the device. Models come from Google Play
     // services (see the manifest), so they add almost nothing to the APK.
     implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")

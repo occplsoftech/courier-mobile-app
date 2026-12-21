@@ -8,6 +8,8 @@ import 'package:branch_ops/core/network/auth_interceptor.dart';
 import 'package:branch_ops/core/storage/secure_store.dart';
 import 'package:branch_ops/features/auth/application/auth_controller.dart';
 import 'package:branch_ops/features/duty/data/duty_location.dart';
+import 'package:branch_ops/features/push/application/push_setup.dart';
+import 'package:branch_ops/features/push/data/push_platform.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -107,7 +109,11 @@ Map<String, dynamic> loginJson({
 };
 
 /// A container wired like the app, with both Dio instances answering from [adapter].
-ProviderContainer testContainer({required FakeAdapter adapter, MemoryStore? store}) {
+ProviderContainer testContainer({
+  required FakeAdapter adapter,
+  MemoryStore? store,
+  PushPlatform push = const DisabledPushPlatform(),
+}) {
   Dio dio() => Dio(BaseOptions(baseUrl: 'https://api.test'))..httpClientAdapter = adapter;
   final container = ProviderContainer(
     retry: (_, _) => null,
@@ -121,6 +127,7 @@ ProviderContainer testContainer({required FakeAdapter adapter, MemoryStore? stor
       }),
       tokenSourceProvider.overrideWith((ref) => ref.watch(authControllerProvider.notifier)),
       restoreRetryDelaysProvider.overrideWithValue(const [Duration.zero, Duration.zero]),
+      pushPlatformProvider.overrideWithValue(push),
     ],
   );
   return container;
@@ -178,6 +185,7 @@ Future<ProviderContainer> pumpSignedInApp(
           return d;
         }),
         tokenSourceProvider.overrideWith((ref) => ref.watch(authControllerProvider.notifier)),
+        pushPlatformProvider.overrideWithValue(const DisabledPushPlatform()),
         ...overrides,
       ],
       child: const BranchOpsApp(),
