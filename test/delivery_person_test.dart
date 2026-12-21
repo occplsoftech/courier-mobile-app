@@ -240,6 +240,86 @@ void main() {
     expect(find.text('No runs assigned today'), findsOneWidget);
   });
 
+  group('home refreshes by itself', () {
+    Map<String, dynamic> run(String number, {bool selfMade = false}) => {
+      'deliveryUserId': 'u-1',
+      'deliveryBranchId': 'branch-1',
+      'runDate': _day(DateTime.now()),
+      'drsNumber': number,
+      'shipmentCount': 1,
+      'pendingCount': 1,
+      'selfMade': selfMade,
+    };
+    int drsCalls() => seen.where((r) => r.path == '/api/v1/me/drs').length;
+
+    testWidgets('every minute: a new DRS shows up with a message, nothing announced on first open', (t) async {
+      final runs = [run('DRS-001')];
+      await pumpSignedInApp(
+        t,
+        server(runs: runs),
+        roles: const ['DELIVERY_PERSON'],
+        permissions: _perms,
+        overrides: _onDuty(),
+      );
+      expect(find.text('DRS-001'), findsOneWidget);
+      expect(find.textContaining('New DRS assigned'), findsNothing);
+      final before = drsCalls();
+
+      runs.add(run('DRS-002'));
+      await t.pump(const Duration(seconds: 59));
+      expect(drsCalls(), before, reason: 'not before a minute');
+      await t.pump(const Duration(seconds: 1));
+      await t.pumpAndSettle();
+      expect(drsCalls(), before + 1);
+      expect(find.text('DRS-002'), findsOneWidget);
+      expect(find.text('New DRS assigned: DRS-002'), findsOneWidget);
+    });
+
+    testWidgets('a DRS he made himself is not announced; no change, no message', (t) async {
+      final runs = [run('DRS-001')];
+      await pumpSignedInApp(
+        t,
+        server(runs: runs),
+        roles: const ['DELIVERY_PERSON'],
+        permissions: _perms,
+        overrides: _onDuty(),
+      );
+      await t.pump(const Duration(seconds: 60));
+      await t.pumpAndSettle();
+      expect(find.textContaining('New DRS assigned'), findsNothing);
+
+      runs.add(run('DRS-SELF', selfMade: true));
+      await t.pump(const Duration(seconds: 60));
+      await t.pumpAndSettle();
+      expect(find.text('DRS-SELF'), findsOneWidget);
+      expect(find.textContaining('New DRS assigned'), findsNothing);
+    });
+
+    testWidgets('coming back to the app refreshes at once', (t) async {
+      final runs = [run('DRS-001')];
+      await pumpSignedInApp(
+        t,
+        server(runs: runs),
+        roles: const ['DELIVERY_PERSON'],
+        permissions: _perms,
+        overrides: _onDuty(),
+      );
+      final before = drsCalls();
+      runs.add(run('DRS-002'));
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await t.pump(const Duration(minutes: 5));
+      expect(drsCalls(), before, reason: 'no ticks while in the background');
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      expect(drsCalls(), before + 1);
+      expect(find.text('New DRS assigned: DRS-002'), findsOneWidget);
+    });
+  });
+
   group('booking for a delivery person', () {
     testWidgets('without the booking permission there are no booking buttons and the routes go home', (t) async {
       final c = await pumpSignedInApp(

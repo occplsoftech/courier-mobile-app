@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -18,19 +20,103 @@ import 'my_deliveries_tabs.dart';
 
 /// Home for a delivery person: their own runs (today and yesterday, as the server
 /// returns them) and the THCs they are driving.
-class MyWorkHome extends ConsumerWidget {
+///
+/// Refreshes by itself every [autoRefreshEvery] while it is on screen and when the
+/// app comes back to the front, and says when a new DRS has been assigned.
+class MyWorkHome extends ConsumerStatefulWidget {
   const MyWorkHome({super.key});
 
+  static const autoRefreshEvery = Duration(seconds: 60);
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MyWorkHome> createState() => _MyWorkHomeState();
+}
+
+class _MyWorkHomeState extends ConsumerState<MyWorkHome> {
+  Timer? _timer;
+  late final AppLifecycleListener _lifecycle;
+  bool _refreshing = false;
+
+  /// Runs seen so far; null until the first list has loaded (nothing is announced on first open).
+  Set<String>? _knownRuns;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        _startTimer();
+        _autoRefresh();
+      },
+      onHide: _stopTimer,
+    );
+    ref.listenManual<AsyncValue<List<DrsRun>>>(myRunsProvider, (_, next) {
+      if (next case AsyncData(:final value)) _noteRuns(value);
+    }, fireImmediately: true);
+    _startTimer();
+  }
+
+  @override
+  void dispose() {
+    _stopTimer();
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  void _startTimer() {
+    _timer?.cancel();
+    _timer = Timer.periodic(MyWorkHome.autoRefreshEvery, (_) => _autoRefresh());
+  }
+
+  void _stopTimer() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  static String _key(DrsRun r) => r.route;
+
+  void _noteRuns(List<DrsRun> runs) {
+    final known = _knownRuns;
+    _knownRuns = {...?known, for (final r in runs) _key(r)};
+    if (known == null || !mounted) return;
+    // A DRS he made himself (Make my DRS) is no news to him.
+    final added = [
+      for (final r in runs)
+        if (!known.contains(_key(r)) && !r.selfMade) r,
+    ];
+    if (added.isEmpty) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('New DRS assigned: ${added.map((r) => r.drsNumber ?? 'DRS').join(', ')}')));
+  }
+
+  Future<void> _refresh() {
+    ref.invalidate(myThcsProvider);
+    ref.invalidate(myDeliveriesProvider);
+    return ref.refresh(myRunsProvider.future);
+  }
+
+  /// A quiet refresh: skipped while one is still loading, or while another screen covers this one.
+  Future<void> _autoRefresh() async {
+    if (!mounted || _refreshing || ref.read(myRunsProvider).isLoading) return;
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return;
+    if (!TickerMode.valuesOf(context).enabled) return;
+    _refreshing = true;
+    try {
+      await _refresh();
+    } catch (_) {
+      // The list shows its own error; try again on the next tick.
+    } finally {
+      _refreshing = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final runs = ref.watch(myRunsProvider);
     final thcs = ref.watch(myThcsProvider);
-
-    Future<void> refresh() {
-      ref.invalidate(myThcsProvider);
-      ref.invalidate(myDeliveriesProvider);
-      return ref.refresh(myRunsProvider.future);
-    }
+    final refresh = _refresh;
 
     return Scaffold(
       body: HeaderBand(
