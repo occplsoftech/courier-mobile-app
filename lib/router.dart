@@ -79,6 +79,8 @@ bool _allowed(Session session, String location) {
         location.startsWith('/shipments/') ||
         location.startsWith('/petty-cash/');
   }
+  // A booking operator holds no POD permission but may deliver a parcel from its page.
+  if (location == '/pod' && session.canDeliverFromAnyStatus) return true;
   // Make my DRS is the delivery boy's own; office staff make a DRS on New DRS.
   if (location == '/drs/self') return false;
   for (final e in _routePermissions.entries) {

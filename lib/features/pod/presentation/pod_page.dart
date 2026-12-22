@@ -75,6 +75,10 @@ class _PodPageState extends ConsumerState<PodPage> {
 
   bool get _afterDelivery => widget.afterDelivery || _shipment?.status == 'DELIVERED';
 
+  /// A parcel not out for delivery yet that office staff may deliver themselves, once they confirm.
+  ShipmentDetail? _early;
+  bool _taking = false;
+
   /// Bumped whenever the page switches to another (or no) shipment, so a capture that was still running for the
   /// previous one is dropped instead of landing on the new one.
   int _loadSeq = 0;
@@ -164,6 +168,7 @@ class _PodPageState extends ConsumerState<PodPage> {
       _loading = true;
       _error = null;
       _shipment = null;
+      _early = null;
       _pod = null;
       _photo = null;
       _capture = null;
@@ -185,6 +190,12 @@ class _PodPageState extends ConsumerState<PodPage> {
     try {
       final repo = ref.read(shipmentRepositoryProvider);
       final s = byId != null ? await repo.byId(byId) : await _byNumber(awb!);
+      if (takeableForDelivery.contains(s.status) && (ref.read(sessionProvider)?.canDeliverFromAnyStatus ?? false)) {
+        if (!mounted) return;
+        if (awb != null) _awb.text = s.number;
+        setState(() => _early = s);
+        return;
+      }
       if (s.status != 'OUT_FOR_DELIVERY' && s.status != 'DELIVERED') {
         throw ApiException(
           ApiErrorKind.validation,
@@ -472,6 +483,53 @@ class _PodPageState extends ConsumerState<PodPage> {
     }
   }
 
+  Future<void> _takeForDelivery(ShipmentDetail s) async {
+    final ok = await confirmAction(
+      context,
+      title: 'Deliver ${s.number} now?',
+      message:
+          'It is ${statusStyle(s.status).label.toLowerCase()}. It will go out for delivery in your name, and any '
+          'payment due is booked to the delivering branch. Then add the POD and complete the delivery.',
+      confirmLabel: 'Deliver now',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _taking = true);
+    try {
+      await ref.read(podRepositoryProvider).takeForDelivery(s.id);
+      if (mounted) await _load(byId: s.id);
+    } on ApiException catch (e) {
+      // After a lost answer the parcel is read again: it opens for delivery if the server did take it.
+      if (mounted && e.outcomeUnknown) await _load(byId: s.id);
+      if (mounted && _shipment == null) showSubmitFailure(context, e, title: 'Not out for delivery');
+    } finally {
+      if (mounted) setState(() => _taking = false);
+    }
+  }
+
+  Widget _earlyCard(ShipmentDetail s) => SectionCard(
+    title: s.number,
+    icon: Icons.local_shipping_outlined,
+    color: AppColors.green,
+    children: [
+      Row(
+        children: [
+          Expanded(
+            child: Text(s.s('receiverName') ?? '', style: const TextStyle(fontWeight: FontWeight.w700)),
+          ),
+          StatusBadge(s.status),
+        ],
+      ),
+      const SizedBox(height: 8),
+      const Text('Not out for delivery yet. If the receiver has the parcel, deliver it from here.'),
+      const SizedBox(height: 12),
+      FilledButton.icon(
+        onPressed: _taking ? null : () => _takeForDelivery(s),
+        icon: const Icon(Icons.task_alt),
+        label: Text(_taking ? 'Please wait…' : 'Mark delivered'),
+      ),
+    ],
+  );
+
   Future<void> _uploadFiles(PodFilesController files) async {
     final count = files.picked.length;
     try {
@@ -622,7 +680,7 @@ class _PodPageState extends ConsumerState<PodPage> {
                   child: TextField(
                     controller: _awb,
                     // No new lookup while a photo is being located/stamped for the current shipment.
-                    enabled: _capturing == null && !(_files?.uploading ?? false),
+                    enabled: _capturing == null && !_taking && !(_files?.uploading ?? false),
                     textInputAction: TextInputAction.search,
                     textCapitalization: TextCapitalization.characters,
                     onSubmitted: (v) => v.trim().isEmpty ? null : _load(awb: v.trim()),
@@ -633,7 +691,7 @@ class _PodPageState extends ConsumerState<PodPage> {
                       suffixIcon: IconButton(
                         tooltip: 'Scan',
                         icon: const Icon(Icons.qr_code_scanner),
-                        onPressed: _capturing != null || (_files?.uploading ?? false)
+                        onPressed: _capturing != null || _taking || (_files?.uploading ?? false)
                             ? null
                             : () async {
                                 final v = await ScannerPage.scan(context);
@@ -658,6 +716,8 @@ class _PodPageState extends ConsumerState<PodPage> {
                   error: _error!,
                   onRetry: widget.shipmentId != null ? () => _load(byId: widget.shipmentId) : null,
                 )
+              else if (_early case final early?)
+                _earlyCard(early)
               else if (_shipment == null)
                 const SizedBox(
                   height: 260,
@@ -1002,7 +1062,8 @@ class _PodPageState extends ConsumerState<PodPage> {
         ],
       ],
       const SizedBox(height: 8),
-      if (canRecordFailedDelivery(ref) && !_afterDelivery)
+      if (!_afterDelivery &&
+          (canRecordFailedDelivery(ref) || (ref.read(sessionProvider)?.canDeliverFromAnyStatus ?? false)))
         TextButton.icon(
           onPressed: _delivering || _uploading ? null : _cannotDeliver,
           icon: const Icon(Icons.report_problem_outlined, color: AppColors.danger),
