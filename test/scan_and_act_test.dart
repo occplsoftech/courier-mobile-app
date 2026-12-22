@@ -19,6 +19,8 @@ void main() {
   late Queue<String?> codes;
   late Map<String, String> status;
   late Map<String, Map<String, dynamic>> checks;
+  // Shipments that exist only once the DRS check has issued them: number to status.
+  late Map<String, String> issues;
   late bool offline;
   late List<String> asked;
   late bool badCheck;
@@ -45,6 +47,9 @@ void main() {
       if (!status.containsKey(awb)) return (status: 404, body: errorBody('Not found.'));
       return (status: 200, body: ok(shipment(awb)));
     }
+    if (r.path.startsWith('/api/v1/shipments/s-')) {
+      return (status: 200, body: ok(shipment(r.path.split('/s-').last)));
+    }
     if (r.path == '/api/v1/shipments') {
       if (r.queryParameters.containsKey('search')) return (status: 404, body: errorBody('Not found.'));
       // Ready for delivery here: every IN_SCAN shipment.
@@ -57,6 +62,10 @@ void main() {
           ],
         }),
       );
+    }
+    if (r.path == '/api/v1/me/drs/check') {
+      final number = r.queryParameters['number'];
+      if (issues.remove(number) case final issued?) status['$number'] = issued;
     }
     if (badCheck && r.path == '/api/v1/me/drs/check') return (status: 200, body: ok('not a check'));
     return switch (r.path) {
@@ -94,6 +103,7 @@ void main() {
     codes = Queue();
     status = {};
     checks = {};
+    issues = {};
     offline = false;
     asked = [];
     badCheck = false;
@@ -151,6 +161,28 @@ void main() {
       expect(find.text('Record failed delivery?'), findsOneWidget);
       expect(find.textContaining('S-AWB1: Other'), findsOneWidget);
       expect(find.textContaining(RegExp(r'(^|\s)AWB1:')), findsNothing);
+    });
+
+    testWidgets('a customer booking still waiting as a pickup: the check issues it, then Take on my DRS', (t) async {
+      issues['OCC100'] = 'BOOKED';
+      checks['OCC100'] = {
+        'ok': true,
+        'shipmentId': 's-OCC100',
+        'trackingNumber': 'OCC100',
+        'shipmentNumber': 'S-OCC100',
+      };
+      await rider(t);
+      await scan(t, 'OCC100');
+      expect(find.text('S-OCC100'), findsOneWidget);
+      expect(find.text('Take on my DRS'), findsOneWidget);
+    });
+
+    testWidgets('a customer pickup of another branch: says why', (t) async {
+      checks['OCC101'] = {'ok': false, 'reason': 'Only a pickup request: the branch has to book it first.'};
+      await rider(t);
+      await scan(t, 'OCC101');
+      expect(find.text('Only a pickup request: the branch has to book it first.'), findsOneWidget);
+      expect(find.text('Take on my DRS'), findsNothing);
     });
 
     testWidgets('a free one at his branch: Take on my DRS', (t) async {

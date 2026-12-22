@@ -86,10 +86,20 @@ class _ScanResultSheetState extends ConsumerState<_ScanResultSheet> {
     final session = ref.read(sessionProvider);
     final rider = session?.isDeliveryPerson ?? false;
     try {
-      final s = await ref.read(shipmentRepositoryProvider).byAwb(widget.code);
       SelfDrsCheck? check;
+      ShipmentDetail s;
+      try {
+        s = await ref.read(shipmentRepositoryProvider).byAwb(widget.code);
+      } on ApiException catch (e) {
+        if (!rider || e.kind != ApiErrorKind.notFound) rethrow;
+        // A customer's own booking may still be only a pickup request: the check issues its shipment, or says why not.
+        check = await ref.read(myWorkRepositoryProvider).checkSelfDrs(widget.code);
+        final id = check.shipmentId;
+        if (id == null) throw ApiException(ApiErrorKind.validation, check.reason ?? e.message);
+        s = await ref.read(shipmentRepositoryProvider).byId(id);
+      }
       String? checkError;
-      if (rider) {
+      if (rider && check == null) {
         try {
           check = await ref
               .read(myWorkRepositoryProvider)
