@@ -151,6 +151,11 @@ class _Server {
   /// The delivery person has a DRS run holding s1.
   bool myRun = false;
 
+  /// `POST .../take-for-delivery` calls, and what it refuses with.
+  int takes = 0;
+  String? takeRefusal;
+  bool takeAnswerLost = false;
+
   /// The signal dies during the next upload or delivery: the server saves it, the answer is lost, and
   /// with [staysOffline] nothing works after it either.
   bool dropsAnswer = false;
@@ -211,6 +216,12 @@ class _Server {
         existingPod = {'id': 'pod-${uploads.length}', 'verificationStatus': 'PENDING', 'capturedAt': ?capturedAt};
         if (uploadTimesOut) throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
         return (status: 200, body: ok(existingPod));
+      case '/api/v1/shipment-movement/s1/take-for-delivery':
+        takes++;
+        if (takeRefusal != null) return (status: 422, body: errorBody(takeRefusal!));
+        status = 'OUT_FOR_DELIVERY';
+        if (takeAnswerLost) throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
+        return (status: 200, body: ok(null));
       case '/api/v1/shipment-movement/deliver':
         delivers.add(r);
         if (deliverRefusal != null) return (status: 400, body: errorBody(deliverRefusal!));
@@ -830,6 +841,69 @@ void main() {
     });
   });
 
+  group('office staff deliver from any status', () {
+    Future<void> take(WidgetTester tester) async {
+      await tester.tap(find.text('Mark delivered'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Deliver now'));
+      await tester.pumpAndSettle();
+    }
+
+    for (final status in ['BOOKED', 'READY_FOR_MANIFEST', 'MANIFEST_CREATED', 'DISPATCHED', 'IN_SCAN']) {
+      testWidgets('$status: confirm, then the normal delivery with POD', (tester) async {
+        final server = _Server(status: status);
+        await _open(tester, server);
+        await take(tester);
+        expect(server.takes, 1);
+        await tester.tap(find.text('Take delivery photo'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Upload POD'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+        await _complete(tester);
+        expect(server.delivers, hasLength(1));
+      });
+    }
+
+    testWidgets('money due: Cash or Online is asked before the delivery', (tester) async {
+      await _open(tester, _Server(status: 'DISPATCHED', collection: _collection()));
+      await take(tester);
+      expect(find.text('How is the customer paying?'), findsOneWidget);
+    });
+
+    testWidgets('nothing changes without the confirmation', (tester) async {
+      final server = _Server(status: 'BOOKED');
+      await _open(tester, server);
+      await tester.tap(find.text('Mark delivered'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(server.takes, 0);
+    });
+
+    testWidgets('a refusal is shown and the parcel stays as it was', (tester) async {
+      final server = _Server(status: 'IN_SCAN')..takeRefusal = 'In-scanned at another branch.';
+      await _open(tester, server);
+      await take(tester);
+      expect(find.text('In-scanned at another branch.'), findsOneWidget);
+      expect(find.text('Take delivery photo'), findsNothing);
+    });
+
+    testWidgets('answer lost but taken: it opens for delivery', (tester) async {
+      final server = _Server(status: 'IN_SCAN')..takeAnswerLost = true;
+      await _open(tester, server);
+      await take(tester);
+      expect(find.text('Take delivery photo'), findsOneWidget);
+    });
+
+    testWidgets('a returned or cancelled shipment is refused', (tester) async {
+      await _open(tester, _Server(status: 'CANCELLED'));
+      expect(find.text('Mark delivered'), findsNothing);
+      expect(find.textContaining('POD is only for shipments'), findsOneWidget);
+    });
+  });
+
   group('POD after delivery', () {
     testWidgets('after-delivery upload does not call deliver', (tester) async {
       final server = _Server(status: 'DELIVERED', roles: ['DELIVERY_PERSON']);
@@ -951,14 +1025,14 @@ void main() {
       expect(server.collectionReads, 0);
     });
 
-    testWidgets('a shipment neither out for delivery nor delivered is refused', (tester) async {
-      await _open(tester, _Server(status: 'IN_SCAN'));
+    testWidgets('a delivery person cannot open a shipment not out for delivery', (tester) async {
+      await _open(tester, _Server(status: 'IN_SCAN', roles: ['DELIVERY_PERSON']));
       expect(find.textContaining('POD is only for shipments out for delivery or delivered'), findsOneWidget);
     });
   });
 
   testWidgets('shipment not out for delivery cannot get a POD', (tester) async {
-    await _open(tester, _Server(status: 'IN_SCAN'));
+    await _open(tester, _Server(status: 'IN_SCAN', roles: ['DELIVERY_PERSON']));
     expect(find.textContaining('POD is only for shipments out for delivery'), findsOneWidget);
   });
 

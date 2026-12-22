@@ -261,10 +261,42 @@ void main() {
       expect(find.text('POD files (5)'), findsOneWidget);
     });
 
-    testWidgets('no upload button without the POD permission', (t) async {
-      await _open(t, _Server(), route: '/shipments/s1', permissions: const ['SHIPMENT_READ']);
+    testWidgets('a booking operator, without the POD permission, opens the delivery from the shipment', (t) async {
+      await _open(
+        t,
+        _Server(status: 'BOOKED'),
+        route: '/shipments/s1',
+        roles: const ['BOOKING_OPERATOR'],
+        permissions: const ['SHIPMENT_READ'],
+      );
+      await _tap(t, 'Mark delivered');
+      expect(find.textContaining('Not out for delivery yet'), findsOneWidget);
+    });
+
+    testWidgets('no upload button for other roles without the POD permission', (t) async {
+      await _open(
+        t,
+        _Server(),
+        route: '/shipments/s1',
+        roles: const ['ACCOUNTS'],
+        permissions: const ['SHIPMENT_READ'],
+      );
       expect(find.text('BK-1'), findsWidgets);
       expect(find.text('Add POD'), findsNothing);
+    });
+
+    testWidgets('before delivery staff get Mark delivered, a delivery person does not', (t) async {
+      await _open(t, _Server(status: 'BOOKED'), route: '/shipments/s1');
+      expect(find.text('Mark delivered'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      await _open(
+        t,
+        _Server(status: 'BOOKED'),
+        route: '/shipments/s1',
+        roles: const ['DELIVERY_PERSON'],
+      );
+      expect(find.text('BK-1'), findsWidgets);
+      expect(find.text('Mark delivered'), findsNothing);
     });
 
     testWidgets('no Add POD before delivery', (t) async {

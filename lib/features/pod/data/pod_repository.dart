@@ -160,6 +160,9 @@ final shipmentCollectionProvider = FutureProvider.autoDispose.family<DeliveryCol
   }
 });
 
+/// The statuses before OUT_FOR_DELIVERY from which office staff may deliver a parcel themselves.
+const takeableForDelivery = {'BOOKED', 'READY_FOR_MANIFEST', 'MANIFEST_CREATED', 'DISPATCHED', 'IN_SCAN'};
+
 class PodRepository {
   PodRepository(this._api);
 
@@ -248,6 +251,11 @@ class PodRepository {
     }),
     parse: _podFileList,
   );
+
+  /// Office staff: takes a parcel out for delivery at their own branch from any [takeableForDelivery] status, so it can
+  /// be delivered here the normal way. Safe to repeat: one already out for delivery is left as it is.
+  Future<void> takeForDelivery(String shipmentId) =>
+      _api.post('/api/v1/shipment-movement/$shipmentId/take-for-delivery', parse: (_) {});
 
   /// Closes the delivery. Only this call changes the shipment's status; the
   /// server checks it is OUT_FOR_DELIVERY and on a DRS.

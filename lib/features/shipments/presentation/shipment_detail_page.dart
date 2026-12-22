@@ -12,6 +12,7 @@ import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../masters/data/masters.dart';
 import '../../pod/data/pod_repository.dart';
+import '../../vendor/data/vendor_repository.dart';
 import '../../pod/presentation/pod_files_section.dart';
 import '../data/shipment_repository.dart';
 import '../../documents/document_page.dart';
@@ -38,9 +39,12 @@ class ShipmentDetailPage extends ConsumerWidget {
       return ref.refresh(shipmentViewByIdProvider(key).future);
     }
 
-    final canPod = ref.watch(sessionProvider)?.can(Permissions.deliveryUpload) ?? false;
+    final session = ref.watch(sessionProvider);
+    final office = session?.canDeliverFromAnyStatus ?? false;
+    final canPod = office || (session?.can(Permissions.deliveryUpload) ?? false);
     final status = view.value?.shipment.status;
     final delivered = status == 'DELIVERED';
+    final early = takeableForDelivery.contains(status) && office && !ref.watch(isVendorProvider);
     return Scaffold(
       appBar: AppBar(
         flexibleSpace: const AppBarGradient(),
@@ -74,15 +78,21 @@ class ShipmentDetailPage extends ConsumerWidget {
             ),
         ],
       ),
-      floatingActionButton: canPod && (delivered || status == 'OUT_FOR_DELIVERY')
+      floatingActionButton: canPod && (delivered || early || status == 'OUT_FOR_DELIVERY')
           ? FloatingActionButton.extended(
               onPressed: () async {
                 await context.push('/pod?shipmentId=$shipmentId${delivered ? '&after=1' : ''}');
                 ref.invalidate(podFilesProvider(shipmentId));
                 ref.invalidate(shipmentViewByIdProvider(key));
               },
-              icon: const Icon(Icons.photo_camera_outlined),
-              label: Text(delivered ? 'Add POD' : 'POD'),
+              icon: Icon(early ? Icons.task_alt : Icons.photo_camera_outlined),
+              label: Text(
+                delivered
+                    ? 'Add POD'
+                    : early
+                    ? 'Mark delivered'
+                    : 'POD',
+              ),
             )
           : null,
       body: HeaderBand(

@@ -40,6 +40,11 @@ class Session {
   /// so both get the delivery boy's app.
   bool get isDeliveryPerson => roles.contains('DELIVERY_PERSON') || roles.contains('DELIVERY_OPERATOR');
 
+  /// Admin, branch manager and booking operator may hand a parcel over themselves before it is out for delivery.
+  bool get canDeliverFromAnyStatus =>
+      !isDeliveryPerson &&
+      roles.any(const {'COMPANY_ADMIN', 'BRANCH_MANAGER', 'OPERATOR', 'BOOKING_OPERATOR'}.contains);
+
   bool can(String permission) => permissions.contains(permission);
 
   /// Refresh a little before the server's expiry so requests rarely hit a 401.
