@@ -28,6 +28,7 @@ import '../../auth/application/auth_controller.dart';
 import '../data/pod_capture.dart';
 import '../data/pod_draft.dart';
 import '../data/pod_stamp.dart';
+import 'pod_files_section.dart';
 import 'pod_photo_crop.dart';
 import 'proof_photos_section.dart';
 
@@ -37,7 +38,8 @@ class PodPage extends ConsumerStatefulWidget {
 
   final String? shipmentId;
 
-  /// My Deliveries: a missing or rejected POD for a shipment already delivered. Upload only, no delivery step.
+  /// Opened for a shipment already delivered (allowed off duty). Upload only, no delivery step; a delivered shipment
+  /// found by its number works the same.
   final bool afterDelivery;
 
   /// Android closed the app while the camera was open: restore the saved draft and the photo.
@@ -67,6 +69,12 @@ class _PodPageState extends ConsumerState<PodPage> {
   double? _progress;
   bool _uploading = false;
 
+  /// Office staff on a delivered shipment: they add POD files. The server takes a delivery photo after delivery only
+  /// from the delivery person who delivered it.
+  PodFilesController? _files;
+
+  bool get _afterDelivery => widget.afterDelivery || _shipment?.status == 'DELIVERED';
+
   /// Bumped whenever the page switches to another (or no) shipment, so a capture that was still running for the
   /// previous one is dropped instead of landing on the new one.
   int _loadSeq = 0;
@@ -91,8 +99,7 @@ class _PodPageState extends ConsumerState<PodPage> {
   PaymentChoice? _payment;
 
   /// Deliver must wait: the collection is not read yet (or could not be), or money is due and not settled.
-  bool get _paymentPending =>
-      !widget.afterDelivery && (_collection == null || (_collection!.dueNow && _payment == null));
+  bool get _paymentPending => !_afterDelivery && (_collection == null || (_collection!.dueNow && _payment == null));
 
   bool get _needsInstallation => (_shipment?.installationRequired ?? false) && _shipment?.installationStatus == null;
 
@@ -105,7 +112,7 @@ class _PodPageState extends ConsumerState<PodPage> {
       locate: ref.read(podLocationProvider),
       lookAround: ref.read(podSurroundingsProvider),
       stamp: ref.read(podStampRunnerProvider),
-    )..addListener(_onCamera);
+    )..addListener(_refresh);
     if (widget.shipmentId != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         await _load(byId: widget.shipmentId);
@@ -114,13 +121,14 @@ class _PodPageState extends ConsumerState<PodPage> {
     }
   }
 
-  void _onCamera() {
+  void _refresh() {
     if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     _proof?.dispose();
+    _files?.dispose();
     _camera.dispose();
     _awb.dispose();
     _receiver.dispose();
@@ -161,6 +169,8 @@ class _PodPageState extends ConsumerState<PodPage> {
       _capture = null;
       _proof?.dispose();
       _proof = null;
+      _files?.dispose();
+      _files = null;
       _camera.forgetFix();
       _replacing = false;
       _installed = null;
@@ -175,11 +185,11 @@ class _PodPageState extends ConsumerState<PodPage> {
     try {
       final repo = ref.read(shipmentRepositoryProvider);
       final s = byId != null ? await repo.byId(byId) : await _byNumber(awb!);
-      if (s.status != 'OUT_FOR_DELIVERY' && !(widget.afterDelivery && s.status == 'DELIVERED')) {
+      if (s.status != 'OUT_FOR_DELIVERY' && s.status != 'DELIVERED') {
         throw ApiException(
           ApiErrorKind.validation,
           '${s.number} is ${statusStyle(s.status).label.toLowerCase()}. '
-          'POD is only for shipments out for delivery.',
+          'POD is only for shipments out for delivery or delivered.',
         );
       }
       // An earlier POD (e.g. from a lost answer) is reused instead of uploading a duplicate.
@@ -188,9 +198,16 @@ class _PodPageState extends ConsumerState<PodPage> {
       _receiver.text = s.s('receiverName') ?? '';
       // A scanned label holds the AWB package id: show the shipment number instead.
       if (awb != null) _awb.text = s.number;
+      final session = ref.read(sessionProvider);
+      final officeFiles = s.status == 'DELIVERED' && !(session?.isDeliveryPerson ?? false);
       setState(() {
         _shipment = s;
         _pod = pod;
+        if (officeFiles) {
+          _files = PodFilesController(shipmentId: s.id, userId: session?.userId, repo: ref.read(podRepositoryProvider))
+            ..addListener(_refresh);
+          return;
+        }
         _proof = ProofPhotosController(
           shipmentId: s.id,
           trackingNumber: s.number,
@@ -198,8 +215,12 @@ class _PodPageState extends ConsumerState<PodPage> {
           repo: ref.read(podRepositoryProvider),
         );
       });
+      if (officeFiles) {
+        unawaited(_files!.load());
+        return;
+      }
       unawaited(_proof!.load());
-      if (!widget.afterDelivery) unawaited(_loadCollection(s.id));
+      if (!_afterDelivery) unawaited(_loadCollection(s.id));
     } catch (e) {
       if (mounted) {
         setState(
@@ -249,7 +270,7 @@ class _PodPageState extends ConsumerState<PodPage> {
               receiver: _receiver.text,
               remarks: _remarks.text,
               savedAt: DateTime.now(),
-              afterDelivery: widget.afterDelivery,
+              afterDelivery: _afterDelivery,
             ),
           );
         } catch (_) {
@@ -376,8 +397,7 @@ class _PodPageState extends ConsumerState<PodPage> {
     }
   }
 
-  String get _savedText =>
-      widget.afterDelivery ? 'POD uploaded. The office will check it.' : 'Proof of delivery is saved.';
+  String get _savedText => _afterDelivery ? 'POD uploaded. The office will check it.' : 'Proof of delivery is saved.';
 
   Future<void> _upload() async {
     final s = _shipment;
@@ -449,6 +469,24 @@ class _PodPageState extends ConsumerState<PodPage> {
           _progress = null;
         });
       }
+    }
+  }
+
+  Future<void> _uploadFiles(PodFilesController files) async {
+    final count = files.picked.length;
+    try {
+      final done = await files.upload();
+      if (mounted) {
+        showSubmitSuccess(context, '$done POD ${done == 1 ? 'photo' : 'photos'} uploaded.', title: 'POD uploaded');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      final reason = e is ApiException ? e.message : 'Something went wrong.';
+      showSubmitFailure(
+        context,
+        ApiException(ApiErrorKind.unknown, count == 1 ? reason : '${files.done} of $count uploaded. $reason'),
+        title: 'POD not uploaded',
+      );
     }
   }
 
@@ -584,7 +622,7 @@ class _PodPageState extends ConsumerState<PodPage> {
                   child: TextField(
                     controller: _awb,
                     // No new lookup while a photo is being located/stamped for the current shipment.
-                    enabled: _capturing == null,
+                    enabled: _capturing == null && !(_files?.uploading ?? false),
                     textInputAction: TextInputAction.search,
                     textCapitalization: TextCapitalization.characters,
                     onSubmitted: (v) => v.trim().isEmpty ? null : _load(awb: v.trim()),
@@ -595,7 +633,7 @@ class _PodPageState extends ConsumerState<PodPage> {
                       suffixIcon: IconButton(
                         tooltip: 'Scan',
                         icon: const Icon(Icons.qr_code_scanner),
-                        onPressed: _capturing != null
+                        onPressed: _capturing != null || (_files?.uploading ?? false)
                             ? null
                             : () async {
                                 final v = await ScannerPage.scan(context);
@@ -638,25 +676,40 @@ class _PodPageState extends ConsumerState<PodPage> {
   }
 
   /// A delivery person's POD counts only when it was taken in the app (it carries capturedAt); the server refuses
-  /// the delivery otherwise.
+  /// the delivery otherwise. After delivery any POD not rejected stands: the server takes no other photo.
   bool get _podReady {
     final deliveryPerson = ref.read(sessionProvider)?.isDeliveryPerson ?? false;
-    return _pod != null && _pod!.readyFor(deliveryPerson: deliveryPerson) && !_replacing;
+    return _pod != null && _pod!.readyFor(deliveryPerson: deliveryPerson && !_afterDelivery) && !_replacing;
   }
 
   /// The company does not require the POD photo (Company Settings → Shipment): Deliver is offered before a photo.
   /// Unknown until the collection is read, and never after delivery (that page only uploads a missing POD).
-  bool get _podOptional => !widget.afterDelivery && _collection != null && !_collection!.podPhotoRequired;
+  bool get _podOptional => !_afterDelivery && _collection != null && !_collection!.podPhotoRequired;
 
   /// Deliver can be offered: the POD is on file, or the photo is optional and none is waiting to be uploaded.
   bool get _canDeliver => _podReady || (_podOptional && _photo == null);
 
   /// The next step, always in the same place. When it cannot be taken yet, it says what is missing.
   Widget _finishButton() {
-    if (_podReady && widget.afterDelivery) {
+    if (_files case final files?) {
+      final n = files.picked.length;
+      if (n == 0) {
+        return JobButton.deliver(onPressed: () => context.pop(), icon: Icons.check, label: 'Done');
+      }
+      return FilledButton.icon(
+        onPressed: files.uploading ? null : () => _uploadFiles(files),
+        icon: const Icon(Icons.cloud_upload_outlined),
+        label: Text(
+          files.uploading
+              ? 'Uploading ${files.done + 1} of ${files.total}…'
+              : 'Upload $n ${n == 1 ? 'photo' : 'photos'}',
+        ),
+      );
+    }
+    if (_podReady && _afterDelivery) {
       return JobButton.deliver(onPressed: () => context.pop(), icon: Icons.check, label: 'Done');
     }
-    if (_canDeliver && !widget.afterDelivery) {
+    if (_canDeliver && !_afterDelivery) {
       final missing = _needsInstallation && _installed == null;
       final unpaid = _paymentPending;
       return JobButton.deliver(
@@ -831,7 +884,7 @@ class _PodPageState extends ConsumerState<PodPage> {
 
     return [
       // Already delivered: whatever was due was collected then.
-      if (!widget.afterDelivery) ..._paymentSection(s),
+      if (!_afterDelivery) ..._paymentSection(s),
       Card(
         margin: const EdgeInsets.only(bottom: 14),
         child: Padding(
@@ -848,11 +901,21 @@ class _PodPageState extends ConsumerState<PodPage> {
           ),
         ),
       ),
+      if (_files case final files?) ...[
+        if (_pod case final pod? when pod.usable) _ExistingPod(pod: pod, onReplace: null),
+        PodFilesSection(key: ValueKey(files), controller: files),
+      ] else
+        ..._captureSection(s, podReady: podReady, cameraOnly: cameraOnly),
+    ];
+  }
+
+  List<Widget> _captureSection(ShipmentDetail s, {required bool podReady, required bool cameraOnly}) {
+    return [
       if (podReady)
         _ExistingPod(
           pod: _pod!,
           // After delivery the server takes a new photo only once the office rejects this one.
-          onReplace: widget.afterDelivery
+          onReplace: _afterDelivery
               ? null
               : () => setState(() {
                   _replacing = true;
@@ -878,7 +941,7 @@ class _PodPageState extends ConsumerState<PodPage> {
             ),
           ),
         _photoArea(cameraOnly: cameraOnly),
-        if (!widget.afterDelivery && _collection != null)
+        if (!_afterDelivery && _collection != null)
           Padding(
             key: const Key('pod-photo-note'),
             padding: const EdgeInsets.only(bottom: 10),
@@ -902,16 +965,16 @@ class _PodPageState extends ConsumerState<PodPage> {
         ],
       ),
       // Days after delivery the receiver is not there to sign.
-      if (!podReady && !widget.afterDelivery) _signatureCard(),
+      if (!podReady && !_afterDelivery) _signatureCard(),
       // After delivery too: the server takes them for the rider's own delivery of the last 7 days.
-      if ((s.status == 'OUT_FOR_DELIVERY' || widget.afterDelivery) && _proof != null)
+      if ((s.status == 'OUT_FOR_DELIVERY' || _afterDelivery) && _proof != null)
         ProofPhotosSection(
           key: ValueKey(_proof),
           controller: _proof!,
           cameraOnly: cameraOnly,
           pick: _picker(PodPhotoTarget.proof),
         ),
-      if (_canDeliver && !widget.afterDelivery) ...[
+      if (_canDeliver && !_afterDelivery) ...[
         const SizedBox(height: 12),
         TextField(
           controller: _remarks,
@@ -939,7 +1002,7 @@ class _PodPageState extends ConsumerState<PodPage> {
         ],
       ],
       const SizedBox(height: 8),
-      if (canRecordFailedDelivery(ref) && !widget.afterDelivery)
+      if (canRecordFailedDelivery(ref) && !_afterDelivery)
         TextButton.icon(
           onPressed: _delivering || _uploading ? null : _cannotDeliver,
           icon: const Icon(Icons.report_problem_outlined, color: AppColors.danger),

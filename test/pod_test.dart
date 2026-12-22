@@ -832,7 +832,7 @@ void main() {
 
   group('POD after delivery', () {
     testWidgets('after-delivery upload does not call deliver', (tester) async {
-      final server = _Server(status: 'DELIVERED');
+      final server = _Server(status: 'DELIVERED', roles: ['DELIVERY_PERSON']);
       await _open(tester, server, route: '/pod?shipmentId=s1&after=1');
 
       expect(find.text('Could not deliver?'), findsNothing);
@@ -851,13 +851,21 @@ void main() {
     });
 
     testWidgets('no signature pad after delivery', (tester) async {
-      await _open(tester, _Server(status: 'DELIVERED'), route: '/pod?shipmentId=s1&after=1');
+      await _open(
+        tester,
+        _Server(status: 'DELIVERED', roles: ['DELIVERY_PERSON']),
+        route: '/pod?shipmentId=s1&after=1',
+      );
       expect(find.text('Take delivery photo'), findsOneWidget);
       expect(find.text('Signature'), findsNothing);
     });
 
     testWidgets('rejected POD after delivery asks for a new photo', (tester) async {
-      final server = _Server(status: 'DELIVERED', existingPod: {'id': 'pod-0', 'verificationStatus': 'FAIL'});
+      final server = _Server(
+        status: 'DELIVERED',
+        roles: ['DELIVERY_PERSON'],
+        existingPod: {'id': 'pod-0', 'verificationStatus': 'FAIL'},
+      );
       await _open(tester, server, route: '/pod?shipmentId=s1&after=1');
       expect(find.textContaining('Previous POD was rejected'), findsOneWidget);
       expect(find.text('Take delivery photo'), findsOneWidget);
@@ -881,7 +889,7 @@ void main() {
     testWidgets('no amount to collect after delivery', (tester) async {
       await _open(
         tester,
-        _Server(status: 'DELIVERED', payment: {'paymentModeId': 'topay'}, netAmount: 450),
+        _Server(status: 'DELIVERED', roles: ['DELIVERY_PERSON'], payment: {'paymentModeId': 'topay'}, netAmount: 450),
         route: '/pod?shipmentId=s1&after=1',
       );
       for (var i = 0; i < 3; i++) {
@@ -891,14 +899,22 @@ void main() {
     });
 
     testWidgets('POD waiting for review after delivery offers no other photo', (tester) async {
-      final server = _Server(status: 'DELIVERED', existingPod: {'id': 'pod-0', 'verificationStatus': 'PENDING'});
+      final server = _Server(
+        status: 'DELIVERED',
+        roles: ['DELIVERY_PERSON'],
+        existingPod: {'id': 'pod-0', 'verificationStatus': 'PENDING'},
+      );
       await _open(tester, server, route: '/pod?shipmentId=s1&after=1');
       expect(find.text('POD uploaded, waiting for company review'), findsOneWidget);
       expect(find.text('Upload a different photo'), findsNothing);
     });
 
     testWidgets('after delivery more photos can be added, with the POD waiting for review', (tester) async {
-      final server = _Server(status: 'DELIVERED', existingPod: {'id': 'pod-0', 'verificationStatus': 'PENDING'});
+      final server = _Server(
+        status: 'DELIVERED',
+        roles: ['DELIVERY_PERSON'],
+        existingPod: {'id': 'pod-0', 'verificationStatus': 'PENDING'},
+      );
       await _open(tester, server, route: '/pod?shipmentId=s1&after=1');
       expect(find.text('Proof photos (optional, up to 5)'), findsOneWidget);
 
@@ -913,7 +929,7 @@ void main() {
     });
 
     testWidgets('after delivery, before any POD, more photos can be added too', (tester) async {
-      final server = _Server(status: 'DELIVERED');
+      final server = _Server(status: 'DELIVERED', roles: ['DELIVERY_PERSON']);
       await _open(tester, server, route: '/pod?shipmentId=s1&after=1');
       await tester.ensureVisible(find.text('Add photo'));
       await tester.tap(find.text('Add photo'));
@@ -927,9 +943,17 @@ void main() {
       expect(find.text('Upload a different photo'), findsOneWidget);
     });
 
-    testWidgets('normal mode still refuses a delivered shipment', (tester) async {
-      await _open(tester, _Server(status: 'DELIVERED'));
-      expect(find.textContaining('POD is only for shipments out for delivery'), findsOneWidget);
+    testWidgets('a delivered shipment opened without the after-delivery flag is upload only too', (tester) async {
+      final server = _Server(status: 'DELIVERED', roles: ['DELIVERY_PERSON']);
+      await _open(tester, server);
+      expect(find.text('Take delivery photo'), findsOneWidget);
+      expect(find.text('Could not deliver?'), findsNothing);
+      expect(server.collectionReads, 0);
+    });
+
+    testWidgets('a shipment neither out for delivery nor delivered is refused', (tester) async {
+      await _open(tester, _Server(status: 'IN_SCAN'));
+      expect(find.textContaining('POD is only for shipments out for delivery or delivered'), findsOneWidget);
     });
   });
 
@@ -1390,7 +1414,7 @@ void main() {
     });
 
     testWidgets('after delivery nothing is collected and nothing is read', (tester) async {
-      final server = _Server(status: 'DELIVERED', collection: _collection());
+      final server = _Server(status: 'DELIVERED', roles: ['DELIVERY_PERSON'], collection: _collection());
       await _open(tester, server, route: '/pod?shipmentId=s1&after=1');
       expect(server.collectionReads, 0);
       expect(find.text('How is the customer paying?'), findsNothing);
@@ -1488,7 +1512,7 @@ void main() {
     });
 
     testWidgets('an after-delivery draft reopens in after-delivery mode', (tester) async {
-      final server = _Server(status: 'DELIVERED');
+      final server = _Server(status: 'DELIVERED', roles: ['DELIVERY_PERSON']);
       await _open(
         tester,
         server,

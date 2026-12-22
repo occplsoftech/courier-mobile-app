@@ -249,6 +249,21 @@ final podImagePickerProvider = Provider<Future<Uint8List?> Function(ImageSource 
   };
 });
 
+/// Picks several gallery images at once, each compressed like [podImagePickerProvider]'s; empty when cancelled.
+/// Overridable in tests.
+final podMultiImagePickerProvider = Provider<Future<List<Uint8List>> Function()>((ref) {
+  final compress = ref.read(podPhotoCompressorProvider);
+  return () async {
+    final files = await ImagePicker().pickMultiImage(
+      imageQuality: podJpegQuality,
+      maxWidth: podPhotoMaxSide.toDouble(),
+      maxHeight: podPhotoMaxSide.toDouble(),
+    );
+    // One at a time: decoding many photos together could run the phone out of memory.
+    return [for (final file in files) await compress(await file.readAsBytes())];
+  };
+});
+
 /// Android can close the app while the camera is open (low memory). The photo then reaches the next start of the
 /// app instead; this fetches it (compressed), or null when there is none. Overridable in tests.
 final podLostPhotoProvider = Provider<Future<Uint8List?> Function()>((ref) {
