@@ -94,6 +94,25 @@ class ProofPhoto {
 
 List<ProofPhoto> _proofList(Object? d) => d is List ? [for (final e in d) ProofPhoto.fromJson(jMap(e))] : const [];
 
+/// A POD or proof file office staff attached to the shipment, from the web or here (`PodAttachmentResponse`).
+class PodFile {
+  const PodFile({required this.id, required this.url, this.pdf = false, this.uploadedBy});
+
+  final String id;
+  final String url;
+  final bool pdf;
+  final String? uploadedBy;
+
+  factory PodFile.fromJson(Map<String, dynamic> j) => PodFile(
+    id: j['id'] as String,
+    url: j['url'] as String? ?? '',
+    pdf: j['pdf'] == true,
+    uploadedBy: jStr(j['uploadedBy']),
+  );
+}
+
+List<PodFile> _podFileList(Object? d) => jList(d).map(PodFile.fromJson).toList();
+
 /// The multipart fields every capture carries (POD photo and proof photos).
 Map<String, Object> _captureFields(PodCapture capture) => {
   // Whole milliseconds, UTC: the server de-duplicates a re-sent capture on this exact value.
@@ -110,6 +129,15 @@ Map<String, Object> _captureFields(PodCapture capture) => {
 };
 
 final podRepositoryProvider = Provider<PodRepository>((ref) => PodRepository(ref.watch(apiClientProvider)));
+
+/// The POD files attached to a shipment, for its page. A failed call is an empty list: it only hides the card.
+final podFilesProvider = FutureProvider.autoDispose.family<List<PodFile>, String>((ref, shipmentId) async {
+  try {
+    return await ref.watch(podRepositoryProvider).podFiles(shipmentId);
+  } on ApiException {
+    return const [];
+  }
+});
 
 /// Online payments received for shipments not delivered yet. A failed call is an empty list: it only hides a tile.
 final paidNotDeliveredProvider = FutureProvider.autoDispose<List<PaidNotDelivered>>((ref) async {
@@ -205,6 +233,21 @@ class PodRepository {
   /// Every proof photo of the shipment (all attempts), newest first.
   Future<List<ProofPhoto>> proofPhotos(String shipmentId) =>
       _api.get('/api/v1/shipments/$shipmentId/pod/proof-photos', parse: _proofList);
+
+  /// The POD and proof files office staff attached, newest first.
+  Future<List<PodFile>> podFiles(String shipmentId) =>
+      _api.get('/api/v1/shipment-movement/$shipmentId/pod-files', parse: _podFileList);
+
+  /// Attaches one POD photo (office staff only; up to 20 per shipment, at any status) and answers every attached file.
+  /// It changes neither the status nor the delivery photo. Not idempotent: check [podFiles] after a lost answer.
+  Future<List<PodFile>> addPodFile({required String shipmentId, required Uint8List jpeg}) => _api.post(
+    '/api/v1/shipment-movement/$shipmentId/pod-files',
+    body: FormData.fromMap({
+      'type': 'POD',
+      'files': MultipartFile.fromBytes(jpeg, filename: 'pod.jpg', contentType: DioMediaType('image', 'jpeg')),
+    }),
+    parse: _podFileList,
+  );
 
   /// Closes the delivery. Only this call changes the shipment's status; the
   /// server checks it is OUT_FOR_DELIVERY and on a DRS.

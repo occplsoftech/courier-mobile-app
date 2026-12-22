@@ -12,6 +12,7 @@ import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../masters/data/masters.dart';
 import '../../pod/data/pod_repository.dart';
+import '../../pod/presentation/pod_files_section.dart';
 import '../data/shipment_repository.dart';
 import '../../documents/document_page.dart';
 import '../../documents/document_service.dart';
@@ -32,10 +33,14 @@ class ShipmentDetailPage extends ConsumerWidget {
     final withCharges = ref.watch(sessionProvider)?.can(Permissions.shipmentCreate) ?? false;
     final key = (id: shipmentId, withCharges: withCharges);
     final view = ref.watch(shipmentViewByIdProvider(key));
-    Future<void> refresh() => ref.refresh(shipmentViewByIdProvider(key).future);
+    Future<void> refresh() {
+      ref.invalidate(podFilesProvider(shipmentId));
+      return ref.refresh(shipmentViewByIdProvider(key).future);
+    }
 
     final canPod = ref.watch(sessionProvider)?.can(Permissions.deliveryUpload) ?? false;
-    final outForDelivery = view.value?.shipment.status == 'OUT_FOR_DELIVERY';
+    final status = view.value?.shipment.status;
+    final delivered = status == 'DELIVERED';
     return Scaffold(
       appBar: AppBar(
         flexibleSpace: const AppBarGradient(),
@@ -69,14 +74,15 @@ class ShipmentDetailPage extends ConsumerWidget {
             ),
         ],
       ),
-      floatingActionButton: canPod && outForDelivery
+      floatingActionButton: canPod && (delivered || status == 'OUT_FOR_DELIVERY')
           ? FloatingActionButton.extended(
               onPressed: () async {
-                await context.push('/pod?shipmentId=$shipmentId');
+                await context.push('/pod?shipmentId=$shipmentId${delivered ? '&after=1' : ''}');
+                ref.invalidate(podFilesProvider(shipmentId));
                 ref.invalidate(shipmentViewByIdProvider(key));
               },
               icon: const Icon(Icons.photo_camera_outlined),
-              label: const Text('POD'),
+              label: Text(delivered ? 'Add POD' : 'POD'),
             )
           : null,
       body: HeaderBand(
@@ -171,6 +177,9 @@ class ShipmentViewBody extends ConsumerWidget {
     final credit = isCreditMode(paymentModes.where((o) => o.id == s.paymentModeId).firstOrNull);
 
     final timeline = _timeline(view, branch);
+    final podFiles = s.status == 'DELIVERED'
+        ? ref.watch(podFilesProvider(s.id)).value ?? const <PodFile>[]
+        : const <PodFile>[];
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -419,6 +428,13 @@ class ShipmentViewBody extends ConsumerWidget {
                   ),
                 ),
             ],
+          ),
+        if (podFiles.isNotEmpty)
+          SectionCard(
+            title: 'POD files (${podFiles.length})',
+            icon: Icons.collections_outlined,
+            color: AppColors.green,
+            children: [PodFileThumbs(files: podFiles)],
           ),
         if (view.lastFailedAttempt case final a?)
           SectionCard(
