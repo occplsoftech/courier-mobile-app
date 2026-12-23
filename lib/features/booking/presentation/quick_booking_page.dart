@@ -56,7 +56,7 @@ class _Booked {
 }
 
 /// Fields that can be kept for the next parcel.
-enum _F { client, consignor, fromPin, type, number, pieces, weight, consignee, toPin, address, phone, value }
+enum _F { client, consignor, fromPin, type, number, pieces, weight, consignee, toPin, address, phone, value, collect }
 
 const _labels = {
   _F.client: 'Credit client',
@@ -71,6 +71,7 @@ const _labels = {
   _F.address: 'Address',
   _F.phone: 'Phone',
   _F.value: 'Declared value (₹)',
+  _F.collect: 'Amount to collect (₹)',
 };
 
 /// The batch: kept from the start, since it rarely changes within a run of parcels (as on the web).
@@ -116,6 +117,12 @@ class _QuickBookingPageState extends ConsumerState<QuickBookingPage> {
   int get _pieces => int.tryParse(_v(_F.pieces)) ?? 0;
   int get _grams => int.tryParse(_v(_F.weight)) ?? 0;
   num get _value => num.tryParse(_v(_F.value)) ?? 0;
+
+  /// Optional: what the rider collects from the receiver for the client. The booking stays To Be Billed.
+  num? get _collect => switch (num.tryParse(_v(_F.collect))) {
+    final n? when n > 0 => n,
+    _ => null,
+  };
   bool _pin(String s) => RegExp(r'^\d{6}$').hasMatch(s);
 
   @override
@@ -185,6 +192,7 @@ class _QuickBookingPageState extends ConsumerState<QuickBookingPage> {
       serviceTypeId: serviceTypeId,
       packageTypeId: _packageTypeId,
       paymentModeId: paymentModeId,
+      codAmount: _collect,
       remarks: 'Quick Booking',
     );
   }
@@ -517,6 +525,7 @@ class _QuickBookingPageState extends ConsumerState<QuickBookingPage> {
                 _field(_F.address, maxLines: 2, caps: TextCapitalization.sentences),
                 _field(_F.phone, digits: 10),
                 _field(_F.value, digits: 9),
+                _field(_F.collect, digits: 9, hint: 'Only if the receiver pays'),
               ],
             ),
             SectionCard(title: 'Service', icon: Icons.local_shipping_outlined, children: [_services()]),

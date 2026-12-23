@@ -46,11 +46,17 @@ class BulkResult {
   );
 }
 
+/// A credit (To Be Billed) booking whose client asked us to collect [codAmount] from the receiver.
+bool collectsForClient(Option mode, num? codAmount) =>
+    mode.flags['requiresCreditAccount'] == true && (codAmount ?? 0) > 0;
+
 /// What the receiver pays at the door, by the rule the server debits with: COD is the goods amount
 /// ([codAmount]) or, for a counter COD booked without one, our freight; To-Pay is our freight.
+/// A credit booking with a [codAmount] is collected the same way: its freight is billed to the client.
 /// Null when the mode collects nothing at delivery or the amount is not known.
 num? collectAmount(Option? mode, {num? netAmount, num? codAmount}) {
   if (mode == null) return null;
+  if (collectsForClient(mode, codAmount)) return codAmount;
   if (mode.flags['cashOnDelivery'] == true) return (codAmount ?? 0) > 0 ? codAmount : netAmount;
   return mode.flags['collectAtDelivery'] == true ? netAmount : null;
 }

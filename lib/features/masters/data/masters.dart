@@ -146,7 +146,10 @@ class MastersRepository {
     query: {'status': 'ACTIVE', 'size': 100, 'sort': 'displayOrder,asc'},
     parse: (d) => PageResponse.fromJson(
       jMap(d),
-      (j) => Option.fromJson(j, flagKeys: const ['cashOnDelivery', 'collectAtDelivery', 'collectAtBooking']),
+      (j) => Option.fromJson(
+        j,
+        flagKeys: const ['cashOnDelivery', 'collectAtDelivery', 'collectAtBooking', 'requiresCreditAccount'],
+      ),
     ).content,
   );
 

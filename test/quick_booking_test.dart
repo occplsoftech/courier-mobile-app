@@ -250,6 +250,7 @@ void main() {
       expect(body['bookedVia'], 'QUICK');
       expect(body['businessCustomerId'], 'cust-1');
       expect(body['paymentModeId'], 'pay-3', reason: 'To Be Billed');
+      expect(body['codAmount'], isNull);
       expect(body['serviceTypeId'], 'svc-1');
       expect(body['packageTypeId'], 'pkg-non');
       expect(body['deliveryType'], 'DOOR');
@@ -277,6 +278,20 @@ void main() {
       expect(find.widgetWithText(TextField, 'Ravi Kumar'), findsNothing);
       expect(find.widgetWithText(TextField, '411001'), findsOneWidget);
       expect(find.text('Acme Ltd'), findsWidgets);
+    });
+
+    testWidgets('an amount to collect goes with the booking, which stays To Be Billed', (tester) async {
+      await open(tester);
+      await fillBatch(tester);
+      await fillParcel(tester);
+      await type(tester, 'Amount to collect (₹)', '3500');
+      await tapText(tester, 'Book shipment');
+
+      final body = creates.single.data as Map;
+      expect(body['codAmount'], 3500);
+      expect(body['paymentModeId'], 'pay-3', reason: 'To Be Billed');
+      // Cleared for the next parcel, so it is never collected twice.
+      expect(find.widgetWithText(TextField, '3500'), findsNothing);
     });
 
     testWidgets('the next parcel is a new booking, with its own key', (tester) async {

@@ -17,7 +17,7 @@ String? collectLabel(
 }) {
   final mode = modes.where((m) => m.id == paymentModeId).firstOrNull;
   if (mode == null) return null;
-  final cod = mode.flags['cashOnDelivery'] == true;
+  final cod = mode.flags['cashOnDelivery'] == true || collectsForClient(mode, codAmount);
   if (!cod && mode.flags['collectAtDelivery'] != true) return null;
   final kind = cod ? 'COD' : 'To-Pay';
   final amount = collectAmount(mode, netAmount: netAmount, codAmount: codAmount);
