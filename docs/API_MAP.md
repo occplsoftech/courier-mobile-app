@@ -116,14 +116,15 @@ driverUserId, status (CREATED|DISPATCHED|COMPLETED), dispatchedAt, departureTime
 tollAmount, otherAmount, shipmentCount, totalWeight, totalPackages, version }`
 
 Eligible shipments (as the web Loading Sheet page): `GET /api/v1/shipments?currentLocationId=<branch>&status=BOOKED&status=READY_FOR_MANIFEST&flowType=STANDARD`
-plus `unassignedDeliveryBranch=true` for To hub / To branch, or `nextLocationId=<branch>` for Next stop (hub only).
-Create sends `hubTransfer=true` for To hub. `eligible-destinations` is not used by the web page and not used here.
+plus `unassignedDeliveryBranch=true` for To branch, or `nextLocationId=<branch>` for Next stop (hub only).
+Create sends `hubTransfer=true` when the chosen branch is a hub. `eligible-destinations` is not used by the web page and not used here.
 
 ## 6. THC (= dispatch of a manifest)
 
 | Method | Path | Body |
 |---|---|---|
 | GET | `/api/v1/vehicles?activeOnly=true` | `[VehicleResponse]` |
+| POST | `/api/v1/vehicles/unverified` | `{ vehicleNumber }` → `VehicleResponse`: the existing vehicle with that number, or a new one saved with `verified=false` |
 | POST | `/api/v1/shipment-movement/dispatch-otp/request` | `{ manifestId, driverUserId }` |
 | POST | `/api/v1/shipment-movement/dispatch-otp/verify` | `{ manifestId, driverUserId, otp }` |
 | POST | `/api/v1/shipment-movement/dispatch` | `{ manifestId, vehicleId, driverUserId, departureTime, fuelCost, driverAdvance, tollAmount, otherAmount }` → `DispatchManifestResponse` |

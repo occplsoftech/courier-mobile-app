@@ -61,12 +61,9 @@ class LoadingSheet {
   );
 }
 
-/// How the destination is chosen, same three modes as the web Loading Sheet page.
+/// How the destination is chosen.
 enum LoadingMode {
-  /// Send to a hub for sorting (default). Shipments not yet routed to a branch.
-  hub,
-
-  /// Send straight to a branch. Shipments not yet routed to a branch.
+  /// Send to a branch or hub. Shipments not yet routed to a branch.
   branch,
 
   /// At a hub: send shipments onward to the next stop already set on them.
@@ -108,7 +105,7 @@ class LoadingSheetRepository {
       _api.delete('/api/v1/manifests/$manifestId/shipments/$shipmentId', parse: (_) {});
 
   /// Shipments at [branchId] that can go on a sheet. For [LoadingMode.nextStop]
-  /// pass [nextLocationId] to get only those headed there; for hub / branch mode
+  /// pass [nextLocationId] to get only those headed there; for branch mode
   /// only shipments not yet routed to a delivery branch are returned. Every page: a busy branch has more than one,
   /// and the newest bookings (the ones being scanned) are on the last.
   Future<List<ShipmentSummary>> eligible({
@@ -137,7 +134,7 @@ class LoadingSheetRepository {
   Future<LoadingSheet> create({
     required String branchId,
     required String destinationId,
-    required LoadingMode mode,
+    required bool toHub,
     required List<String> shipmentIds,
     String? remarks,
   }) => _api.post(
@@ -148,7 +145,8 @@ class LoadingSheetRepository {
       'deliveryMode': 'BRANCH_DELIVERY',
       'destinationCity': null,
       'shipmentIds': shipmentIds,
-      'hubTransfer': mode == LoadingMode.hub,
+      // A hub is only a stop on the way: the server then leaves the delivery branch open.
+      'hubTransfer': toHub,
       'flowType': 'STANDARD',
       if (remarks != null && remarks.trim().isNotEmpty) 'remarks': remarks.trim(),
     },
@@ -169,14 +167,13 @@ String? loadingIneligibility(
   if (s.currentLocationId != branchId) return 'Not at your branch.';
   if (s.flowType != null && s.flowType != 'STANDARD') return 'Not a standard-flow shipment.';
   switch (mode) {
-    case LoadingMode.hub:
     case LoadingMode.branch:
       if (s.nextLocationId != null || s.deliveryBranchId != null) {
         return 'Already routed to a branch. Use Next stop.';
       }
     case LoadingMode.nextStop:
       final next = s.nextLocationId ?? s.deliveryBranchId;
-      if (next == null) return 'No next stop set. Use Hub or Branch.';
+      if (next == null) return 'No next stop set. Use To branch.';
       if (destinationId != null && next != destinationId) return 'Headed to a different branch.';
   }
   return null;

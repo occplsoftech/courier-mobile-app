@@ -5,20 +5,31 @@ import '../../../core/network/api_client.dart';
 import '../../../core/network/api_response.dart';
 
 class Vehicle {
-  const Vehicle({required this.id, required this.number, this.type, this.capacityKg});
+  const Vehicle({required this.id, required this.number, this.type, this.capacityKg, this.verified = true});
 
   final String id;
   final String number;
   final String? type;
   final num? capacityKg;
 
-  String get label => [number, type?.replaceAll('_', ' ').toLowerCase()].nonNulls.join(' · ');
+  /// False for a number typed at dispatch that no manager has checked yet.
+  final bool verified;
+
+  String get label =>
+      [number, type?.replaceAll('_', ' ').toLowerCase(), if (!verified) 'unverified'].nonNulls.join(' · ');
+
+  /// Upper case without spaces and hyphens, so "mh-12 ab 1234" finds MH12AB1234. The server compares the same way.
+  static String plainNumber(String number) => number.replaceAll(RegExp(r'[\s-]'), '').toUpperCase();
+
+  /// Letters and digits, both present: MH12AB1234 or 22BH1234AA. The same check as the server's.
+  static bool looksValid(String number) => RegExp(r'^(?=.*[A-Z])(?=.*\d)[A-Z0-9]{6,15}$').hasMatch(plainNumber(number));
 
   factory Vehicle.fromJson(Map<String, dynamic> j) => Vehicle(
     id: j['id'] as String,
     number: j['vehicleNumber'] as String? ?? '',
     type: jStr(j['vehicleType']),
     capacityKg: jNum(j['capacityKg']),
+    verified: j['verified'] != false,
   );
 }
 
@@ -121,6 +132,14 @@ class ThcRepository {
     '/api/v1/vehicles',
     query: {'activeOnly': true},
     parse: (d) => jList(d).map(Vehicle.fromJson).toList()..sort((a, b) => a.number.compareTo(b.number)),
+  );
+
+  /// The vehicle for a typed number: the server returns the one it has, or saves
+  /// a new one as unverified. Safe to repeat.
+  Future<Vehicle> saveUnverifiedVehicle(String number) => _api.post(
+    '/api/v1/vehicles/unverified',
+    body: {'vehicleNumber': Vehicle.plainNumber(number)},
+    parse: (d) => Vehicle.fromJson(jMap(d)),
   );
 
   /// Drivers and delivery staff. Needs a manager role or `USER_READ`

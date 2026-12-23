@@ -10,6 +10,7 @@ import '../../../core/widgets/scanner_page.dart';
 import '../../../core/widgets/result_animation.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
+import '../../../core/widgets/suggest_field.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../loading_sheet/presentation/loading_sheet_detail_page.dart';
 import '../../loading_sheet/presentation/loading_sheets_page.dart';
@@ -63,6 +64,54 @@ class ThcPage extends ConsumerWidget {
   }
 }
 
+/// The fleet's vehicle with the typed number, or null when it is a new one.
+Vehicle? _knownVehicle(List<Vehicle> vehicles, String typed) {
+  final number = Vehicle.plainNumber(typed);
+  return vehicles.where((v) => Vehicle.plainNumber(v.number) == number).firstOrNull;
+}
+
+/// Vehicle number: type to find one in the fleet, or enter a new one, which is
+/// saved as unverified when the manifest is finalized.
+class _VehicleField extends StatelessWidget {
+  const _VehicleField({required this.controller, required this.focusNode, required this.vehicles});
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final List<Vehicle> vehicles;
+
+  @override
+  Widget build(BuildContext context) => SuggestField<Vehicle>(
+    controller: controller,
+    focusNode: focusNode,
+    matches: (typed) {
+      final q = Vehicle.plainNumber(typed);
+      return vehicles.where((v) => Vehicle.plainNumber(v.number).contains(q));
+    },
+    textOf: (v) => v.number,
+    tile: (v) => ListTile(dense: true, title: Text(v.label)),
+    field: (_) => ValueListenableBuilder(
+      valueListenable: controller,
+      builder: (context, value, _) => TextFormField(
+        controller: controller,
+        focusNode: focusNode,
+        textCapitalization: TextCapitalization.characters,
+        autocorrect: false,
+        decoration: InputDecoration(
+          labelText: 'Vehicle number',
+          hintText: 'MH12AB1234',
+          prefixIcon: const Icon(Icons.local_shipping_outlined),
+          helperText: Vehicle.looksValid(value.text) && _knownVehicle(vehicles, value.text) == null
+              ? 'New vehicle: will be saved as unverified'
+              : null,
+        ),
+        validator: (v) => Vehicle.looksValid(v ?? '') || _knownVehicle(vehicles, v ?? '') != null
+            ? null
+            : 'Pick or enter the vehicle number',
+      ),
+    ),
+  );
+}
+
 class _ThcForm extends ConsumerStatefulWidget {
   const _ThcForm({required this.manifestId});
 
@@ -80,7 +129,8 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
     for (final k in ['fuel', 'advance', 'toll', 'other']) k: TextEditingController(),
   };
 
-  String? _vehicleId;
+  final _vehicle = TextEditingController();
+  final _vehicleFocus = FocusNode();
   StaffUser? _driver;
   DateTime _departure = DateTime.now();
   final _outScanned = <String>{};
@@ -97,6 +147,8 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
   void dispose() {
     _scan.dispose();
     _otp.dispose();
+    _vehicle.dispose();
+    _vehicleFocus.dispose();
     for (final c in _amounts.values) {
       c.dispose();
     }
@@ -212,6 +264,7 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
       showFailure(context, const ApiException(ApiErrorKind.validation, 'Pick the driver.'));
       return;
     }
+    final known = _knownVehicle(ref.read(vehiclesProvider).value ?? const [], _vehicle.text);
     final missing = fromHub ? data.shipments.where((s) => !_outScanned.contains(s.id)).length : 0;
     final ok = await confirmAction(
       context,
@@ -219,6 +272,8 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
       message: [
         '${data.sheet.number}: ${data.shipments.length} shipments will be dispatched.',
         if (missing > 0) '$missing not scanned out on this phone; the server will refuse if they were not scanned.',
+        if (known == null)
+          '${Vehicle.plainNumber(_vehicle.text)} is a new vehicle. It will be saved as unverified for a manager to check.',
         'This cannot be undone from the app.',
       ].join('\n\n'),
       confirmLabel: 'Generate',
@@ -226,11 +281,14 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
     if (!ok || !mounted) return;
     setState(() => _submitting = true);
     try {
+      final vehicleId = known?.id ?? (await ref.read(thcRepositoryProvider).saveUnverifiedVehicle(_vehicle.text)).id;
+      if (known == null) ref.invalidate(vehiclesProvider);
+      if (!mounted) return;
       final result = await ref
           .read(thcRepositoryProvider)
           .dispatch(
             manifestId: widget.manifestId,
-            vehicleId: _vehicleId!,
+            vehicleId: vehicleId,
             driverUserId: _driver!.id,
             departureTime: _departure,
             fuelCost: _amount('fuel'),
@@ -311,7 +369,7 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
 
   Widget _formBody(SheetWithShipments data, {required bool fromHub}) {
     final branches = ref.watch(branchNamesProvider).value ?? const <String, Branch>{};
-    final vehicles = ref.watch(vehiclesProvider);
+    final vehicles = ref.watch(vehiclesProvider).value ?? const <Vehicle>[];
     final sheet = data.sheet;
 
     return Form(
@@ -374,25 +432,7 @@ class _ThcFormState extends ConsumerState<_ThcForm> {
             icon: Icons.local_shipping_outlined,
             color: AppColors.teal,
             children: [
-              switch (vehicles) {
-                AsyncData(:final value) when value.isEmpty => const Text(
-                  'No active vehicles. Add one in the web app first.',
-                  style: TextStyle(color: AppColors.danger),
-                ),
-                AsyncData(:final value) => DropdownButtonFormField<String>(
-                  initialValue: _vehicleId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Vehicle',
-                    prefixIcon: Icon(Icons.local_shipping_outlined),
-                  ),
-                  items: [for (final v in value) DropdownMenuItem(value: v.id, child: Text(v.label))],
-                  onChanged: (v) => setState(() => _vehicleId = v),
-                  validator: (v) => v == null ? 'Pick the vehicle' : null,
-                ),
-                AsyncError(:final error) => ErrorView(error: error, onRetry: () => ref.invalidate(vehiclesProvider)),
-                _ => const LinearProgressIndicator(),
-              },
+              _VehicleField(controller: _vehicle, focusNode: _vehicleFocus, vehicles: vehicles),
               const SizedBox(height: 12),
               _Inset(
                 child: ListTile(
