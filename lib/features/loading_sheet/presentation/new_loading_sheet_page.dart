@@ -9,6 +9,7 @@ import '../../../core/widgets/scanner_page.dart';
 import '../../../core/widgets/result_animation.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
+import '../../../core/widgets/suggest_field.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../masters/data/masters.dart';
 import '../../shipments/data/shipment_models.dart';
@@ -25,11 +26,13 @@ class NewLoadingSheetPage extends ConsumerStatefulWidget {
 }
 
 class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
-  LoadingMode _mode = LoadingMode.hub;
+  LoadingMode _mode = LoadingMode.branch;
   String? _destinationId;
   final _selected = <String>{};
   final _scan = TextEditingController();
   final _remarks = TextEditingController();
+  final _destination = TextEditingController();
+  final _destinationFocus = FocusNode();
 
   List<ShipmentSummary> _eligible = const [];
 
@@ -43,28 +46,32 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
   String get _branchId => ref.read(sessionProvider)!.operatingBranchId!;
 
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _applyDefaultHub());
-  }
-
-  @override
   void dispose() {
     _scan.dispose();
     _remarks.dispose();
+    _destination.dispose();
+    _destinationFocus.dispose();
     super.dispose();
   }
 
-  Future<void> _applyDefaultHub() async {
-    final branches = await ref.read(branchNamesProvider.future).catchError((_) => <String, Branch>{});
-    final hubId = branches[_branchId]?.assignedHubId;
-    if (!mounted) return;
-    if (_mode == LoadingMode.hub && _destinationId == null && hubId != null && branches[hubId]?.isHub == true) {
-      await _setDestination(hubId);
-    }
+  /// Branches whose name, code, city or pincode contains every typed word.
+  List<Branch> _searchBranches(List<Branch> options, String typed) {
+    if (_destinationId != null) return const [];
+    final words = typed.toLowerCase().split(RegExp(r'[\s,]+')).where((w) => w.isNotEmpty);
+    return options.where((b) {
+      final text = '${b.name} ${b.code} ${b.city ?? ''} ${b.postalCode ?? ''}'.toLowerCase();
+      return words.every(text.contains);
+    }).toList();
+  }
+
+  void _changeDestination() {
+    _destination.clear();
+    _setDestination(null);
+    _destinationFocus.requestFocus();
   }
 
   Future<void> _setMode(LoadingMode mode) async {
+    _destination.clear();
     setState(() {
       _mode = mode;
       _destinationId = null;
@@ -73,7 +80,6 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
       _routed = const [];
       _error = null;
     });
-    if (mode == LoadingMode.hub) await _applyDefaultHub();
     if (mode == LoadingMode.nextStop) await _loadRouted();
   }
 
@@ -182,7 +188,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
           .create(
             branchId: _branchId,
             destinationId: dest,
-            mode: _mode,
+            toHub: _mode == LoadingMode.branch && (branches[dest]?.isHub ?? false),
             shipmentIds: picked.map((s) => s.id).toList(),
             remarks: _remarks.text,
           );
@@ -230,7 +236,6 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     final weight = picked.fold<num>(0, (s, x) => s + (x.chargeableWeight ?? 0));
 
     final options = switch (_mode) {
-      LoadingMode.hub => map.values.where((b) => b.isHub && b.id != _branchId).toList(),
       LoadingMode.branch => map.values.where((b) => b.id != _branchId).toList(),
       LoadingMode.nextStop => {
         for (final s in _routed)
@@ -254,35 +259,50 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                       icon: Icons.place_outlined,
                       color: AppColors.teal,
                       children: [
-                        SegmentedButton<LoadingMode>(
-                          segments: [
-                            const ButtonSegment(value: LoadingMode.hub, label: Text('To hub')),
-                            const ButtonSegment(value: LoadingMode.branch, label: Text('To branch')),
-                            if (atHub) const ButtonSegment(value: LoadingMode.nextStop, label: Text('Next stop')),
-                          ],
-                          selected: {_mode},
-                          onSelectionChanged: (s) => _setMode(s.first),
-                        ),
-                        const SizedBox(height: 14),
+                        if (atHub) ...[
+                          SegmentedButton<LoadingMode>(
+                            segments: const [
+                              ButtonSegment(value: LoadingMode.branch, label: Text('To branch')),
+                              ButtonSegment(value: LoadingMode.nextStop, label: Text('Next stop')),
+                            ],
+                            selected: {_mode},
+                            onSelectionChanged: (s) => _setMode(s.first),
+                          ),
+                          const SizedBox(height: 14),
+                        ],
                         if (branches.hasError)
                           ErrorView(error: branches.error!, onRetry: () => ref.invalidate(branchDirectoryProvider))
                         else
-                          DropdownButtonFormField<String>(
-                            key: ValueKey('dest-$_mode-${options.length}'),
-                            initialValue: options.any((o) => o.id == _destinationId) ? _destinationId : null,
-                            isExpanded: true,
-                            decoration: InputDecoration(
-                              labelText: _mode == LoadingMode.hub ? 'Hub' : 'Destination branch',
-                              prefixIcon: const Icon(Icons.local_shipping_outlined),
+                          SuggestField<Branch>(
+                            key: ValueKey(_mode),
+                            controller: _destination,
+                            focusNode: _destinationFocus,
+                            matches: (typed) => _searchBranches(options, typed),
+                            textOf: (b) => b.label,
+                            tile: (b) => ListTile(
+                              dense: true,
+                              title: Text(b.label),
+                              subtitle: Text([if (b.code.isNotEmpty) b.code, if (b.isHub) 'Hub'].join(' · ')),
                             ),
-                            items: [
-                              for (final b in options)
-                                DropdownMenuItem(
-                                  value: b.id,
-                                  child: Text(b.label, overflow: TextOverflow.ellipsis),
-                                ),
-                            ],
-                            onChanged: _setDestination,
+                            onSelected: (b) => _setDestination(b.id),
+                            field: (_) => TextField(
+                              controller: _destination,
+                              focusNode: _destinationFocus,
+                              // Picked: locked, so a stray key cannot drop the shipments already scanned.
+                              readOnly: _destinationId != null,
+                              decoration: InputDecoration(
+                                labelText: 'Destination branch',
+                                hintText: 'Search by name, code, city or pincode',
+                                prefixIcon: const Icon(Icons.search),
+                                suffixIcon: _destinationId == null
+                                    ? null
+                                    : IconButton(
+                                        tooltip: 'Change branch',
+                                        icon: const Icon(Icons.close),
+                                        onPressed: _changeDestination,
+                                      ),
+                              ),
+                            ),
                           ),
                         if (_mode == LoadingMode.nextStop && !_loading && _routed.isEmpty && _error == null)
                           const Padding(

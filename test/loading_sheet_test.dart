@@ -42,15 +42,15 @@ Map<String, dynamic> _shipmentJson(String id, String awb, {int pkg = 1, num weig
 void main() {
   group('eligibility check after scan', () {
     const b = 'branch-1';
-    test('unrouted booked shipment at this branch can go to a hub', () {
-      expect(loadingIneligibility(_s(), branchId: b, mode: LoadingMode.hub), isNull);
+    test('unrouted booked shipment at this branch can be loaded', () {
+      expect(loadingIneligibility(_s(), branchId: b, mode: LoadingMode.branch), isNull);
     });
     test('already on a sheet', () {
       expect(
         loadingIneligibility(
           _s(status: 'MANIFEST_CREATED', manifestId: 'm1'),
           branchId: b,
-          mode: LoadingMode.hub,
+          mode: LoadingMode.branch,
         ),
         'Already on a manifest.',
       );
@@ -70,7 +70,7 @@ void main() {
         loadingIneligibility(
           _s(next: 'b9'),
           branchId: b,
-          mode: LoadingMode.hub,
+          mode: LoadingMode.branch,
         ),
         contains('Next stop'),
       );
@@ -133,8 +133,8 @@ void main() {
       );
     });
 
-    test('hub and branch modes ask only for unrouted shipments at this branch', () async {
-      await repo.eligible(branchId: 'branch-1', mode: LoadingMode.hub);
+    test('branch mode asks only for unrouted shipments at this branch', () async {
+      await repo.eligible(branchId: 'branch-1', mode: LoadingMode.branch);
       final q = adapter.requests.single.queryParameters;
       expect(q['currentLocationId'], 'branch-1');
       expect(q['unassignedDeliveryBranch'], true);
@@ -145,7 +145,7 @@ void main() {
       final paged = pages(250);
       final all = await LoadingSheetRepository(
         ApiClient(Dio(BaseOptions(baseUrl: 'https://api.test'))..httpClientAdapter = paged),
-      ).eligible(branchId: 'branch-1', mode: LoadingMode.hub);
+      ).eligible(branchId: 'branch-1', mode: LoadingMode.branch);
       expect(all, hasLength(250));
       expect(all.last.shipmentNumber, 'N249', reason: 'the newest bookings are on the last page');
       expect(paged.requests.map((r) => r.queryParameters['page']), [0, 1, 2]);
@@ -159,7 +159,7 @@ void main() {
     });
 
     test('create marks hub transfers', () async {
-      await repo.create(branchId: 'branch-1', destinationId: 'hub-1', mode: LoadingMode.hub, shipmentIds: ['s1']);
+      await repo.create(branchId: 'branch-1', destinationId: 'hub-1', toHub: true, shipmentIds: ['s1']);
       final body = adapter.requests.single.data as Map<String, dynamic>;
       expect(body['hubTransfer'], true);
       expect(body['deliveryMode'], 'BRANCH_DELIVERY');
@@ -167,7 +167,7 @@ void main() {
     });
   });
 
-  testWidgets('new sheet: assigned hub preselected, scan adds, totals, create once', (tester) async {
+  testWidgets('new sheet: search the branch, scan adds, totals, create once', (tester) async {
     final creates = <RequestOptions>[];
     final container = await pumpSignedInApp(tester, (r) async {
       switch (r.path) {
@@ -176,14 +176,15 @@ void main() {
             status: 200,
             body: ok({
               'content': [
-                {
-                  'id': 'branch-1',
-                  'branchCode': 'PUN',
-                  'branchName': 'Pune',
-                  'branchType': 'BRANCH',
-                  'assignedHubId': 'hub-1',
-                },
+                {'id': 'branch-1', 'branchCode': 'PUN', 'branchName': 'Pune', 'branchType': 'BRANCH'},
                 {'id': 'hub-1', 'branchCode': 'HUB', 'branchName': 'Central Hub', 'branchType': 'HUB'},
+                {
+                  'id': 'b2',
+                  'branchCode': 'SAT',
+                  'branchName': 'Satara',
+                  'branchType': 'BRANCH',
+                  'postalCode': '415001',
+                },
               ],
             }),
           );
@@ -222,7 +223,27 @@ void main() {
     unawaited(container.read(routerProvider).push('/loading-sheets/new'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Central Hub'), findsOneWidget, reason: 'assigned hub preselected');
+    expect(find.text('To hub'), findsNothing);
+    final branch = find.widgetWithText(TextField, 'Destination branch');
+    await tester.enterText(branch, '4150');
+    await tester.pumpAndSettle();
+    expect(find.text('Satara'), findsOneWidget, reason: 'found by pincode');
+    expect(find.text('Central Hub'), findsNothing);
+
+    await tester.enterText(branch, 'sat');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Satara'));
+    await tester.pumpAndSettle();
+    expect(find.text('Eligible shipments (2)'), findsOneWidget);
+    expect(tester.widget<TextField>(branch).readOnly, isTrue, reason: 'a stray key must not drop the scans');
+
+    await tester.tap(find.byTooltip('Change branch'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Eligible shipments'), findsNothing);
+    await tester.enterText(branch, 'central');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Central Hub'));
+    await tester.pumpAndSettle();
     expect(find.text('Eligible shipments (2)'), findsOneWidget);
 
     await tester.enterText(find.widgetWithText(TextField, 'Scan or type shipment no. to add'), 'AWB2');
@@ -256,6 +277,8 @@ void main() {
 
     expect(creates, hasLength(1));
     expect((creates.single.data as Map)['shipmentIds'], ['s1', 's2', 's7']);
+    expect((creates.single.data as Map)['deliveryBranchId'], 'hub-1');
+    expect((creates.single.data as Map)['hubTransfer'], isTrue, reason: 'a hub is only a stop on the way');
     expect(find.text('LS-1'), findsWidgets, reason: 'opens the new sheet');
     expect(find.text('Finalize Manifest'), findsOneWidget);
   });

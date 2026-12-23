@@ -57,6 +57,9 @@ void main() {
     String sheetStatus = 'CREATED',
     bool fromHub = false,
     bool timeout = false,
+    String vehicle = 'mh12',
+    List<RequestOptions>? savedVehicles,
+    int vehicleStatus = 200,
   }) async {
     final dispatches = <RequestOptions>[];
     final outScans = <RequestOptions>[];
@@ -84,6 +87,17 @@ void main() {
               {'id': 'v1', 'vehicleNumber': 'MH12AB1234', 'vehicleType': 'TRUCK'},
             ]),
           );
+        case '/api/v1/vehicles/unverified':
+          savedVehicles?.add(r);
+          return vehicleStatus == 200
+              ? (status: 200, body: ok({'id': 'v9', 'vehicleNumber': 'MH14CD5678', 'verified': false}))
+              : (
+                  status: vehicleStatus,
+                  body: {
+                    'success': false,
+                    'message': 'Vehicle MH14CD5678 is not active. Ask a manager to activate it.',
+                  },
+                );
         case '/api/v1/users':
           return (
             status: 200,
@@ -141,9 +155,17 @@ void main() {
       expect(find.textContaining('Out Scan'), findsNothing);
     }
 
-    await tester.tap(find.text('Vehicle'));
+    await tester.enterText(find.widgetWithText(TextFormField, 'Vehicle number'), vehicle);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('MH12AB1234 · truck').last);
+    if (vehicle == 'mh12') {
+      await tester.tap(find.text('MH12AB1234 · truck'));
+      await tester.pumpAndSettle();
+    }
+    expect(
+      find.text('New vehicle: will be saved as unverified'),
+      savedVehicles == null ? findsNothing : findsOneWidget,
+    );
+    FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
     await tester.tap(find.text('Pick driver'));
     await tester.pumpAndSettle();
@@ -156,6 +178,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(button);
     await tester.pumpAndSettle();
+    if (find.text('Generate').evaluate().isEmpty) return dispatches;
+    expect(find.textContaining('is a new vehicle'), savedVehicles == null ? findsNothing : findsOneWidget);
     await tester.tap(find.text('Generate'));
     await tester.pumpAndSettle();
     return dispatches;
@@ -167,6 +191,31 @@ void main() {
     expect((dispatches.single.data as Map)['vehicleId'], 'v1');
     expect(find.text('Manifest finalized'), findsOneWidget);
     expect(find.text('LS-1'), findsWidgets);
+  });
+
+  testWidgets('a new vehicle number is saved as unverified, then used for the dispatch', (tester) async {
+    final saved = <RequestOptions>[];
+    final dispatches = await run(tester, vehicle: 'mh-14 cd 5678', savedVehicles: saved);
+    expect((saved.single.data as Map)['vehicleNumber'], 'MH14CD5678');
+    expect((dispatches.single.data as Map)['vehicleId'], 'v9');
+    expect(find.text('Manifest finalized'), findsOneWidget);
+  });
+
+  testWidgets('typing a number the fleet already has uses that vehicle', (tester) async {
+    final dispatches = await run(tester, vehicle: 'mh 12 ab 1234');
+    expect((dispatches.single.data as Map)['vehicleId'], 'v1');
+  });
+
+  testWidgets('vehicle refused by the server: nothing is dispatched', (tester) async {
+    final dispatches = await run(tester, vehicle: 'MH14CD5678', savedVehicles: [], vehicleStatus: 422);
+    expect(dispatches, isEmpty);
+    expect(find.textContaining('is not active'), findsOneWidget);
+  });
+
+  testWidgets('something that is not a vehicle number stops at the form', (tester) async {
+    final dispatches = await run(tester, vehicle: 'truck');
+    expect(dispatches, isEmpty);
+    expect(find.text('Generate'), findsNothing);
   });
 
   testWidgets('hub sheet: out scan each AWB before generating', (tester) async {
