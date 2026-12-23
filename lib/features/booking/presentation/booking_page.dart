@@ -738,6 +738,15 @@ final _previewProvider = FutureProvider.autoDispose.family<BookingPreview, _Prev
 bool _isCod(BookingDraft d, List<Option>? modes) =>
     modes?.where((m) => m.id == d.paymentModeId).firstOrNull?.flags['cashOnDelivery'] == true;
 
+/// A client's credit booking: the rider may also collect an amount for the client. Optional.
+bool _isCreditCollect(BookingDraft d, List<Option>? modes) =>
+    d.businessCustomerId != null &&
+    modes?.where((m) => m.id == d.paymentModeId).firstOrNull?.flags['requiresCreditAccount'] == true;
+
+/// The rider collects an amount for the sender: COD, or a credit booking with an amount typed.
+bool _collects(BookingDraft d, List<Option>? modes) =>
+    _isCod(d, modes) || (_isCreditCollect(d, modes) && (d.codAmount ?? 0) > 0);
+
 bool _codAmountMissing(BookingDraft d, List<Option>? modes) => _isCod(d, modes) && (d.codAmount ?? 0) <= 0;
 
 /// Null while something the server needs to price the booking is missing.
@@ -795,18 +804,20 @@ class _ChargesStep extends ConsumerWidget {
               onRetry: () => ref.invalidate(paymentModesProvider),
               onChanged: (v) => ref.read(bookingDraftProvider.notifier).update((x) => x.copyWith(paymentModeId: v)),
             ),
-            if (_isCod(d, modes)) ...[
+            if (_isCod(d, modes) || _isCreditCollect(d, modes)) ...[
               const SizedBox(height: 12),
               _DebouncedMoney(
-                label: 'COD amount to collect (₹)',
+                label: _isCod(d, modes) ? 'COD amount to collect (₹)' : 'Amount to collect (₹), if any',
                 wholeRupees: true,
                 value: d.codAmount,
                 onChanged: (v) => ref.read(bookingDraftProvider.notifier).update((x) => x.copyWith(codAmount: v)),
               ),
               const SizedBox(height: 6),
-              const Text(
-                'The rider collects this from the receiver for the sender.',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              Text(
+                _isCod(d, modes)
+                    ? 'The rider collects this from the receiver for the sender.'
+                    : 'The rider collects this from the receiver for the client. The booking stays credit.',
+                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
               ),
             ],
           ],
@@ -1225,7 +1236,7 @@ class _SummaryStepState extends ConsumerState<_SummaryStep> {
       title: 'Confirm booking?',
       message:
           '${d.packageCount} package(s) to ${d.destinationAreaLabel ?? d.deliveryPincode}.\n'
-          '${_isCod(d, ref.read(paymentModesProvider).value) ? 'COD: the rider collects ${Fmt.money(d.codAmount)}.\n' : ''}'
+          '${_collects(d, ref.read(paymentModesProvider).value) ? 'The rider collects ${Fmt.money(d.codAmount)}.\n' : ''}'
           'The server calculates the final amount and generates the shipment number.',
       confirmLabel: 'Book',
     );
@@ -1330,10 +1341,11 @@ class _SummaryStepState extends ConsumerState<_SummaryStep> {
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_isCod(d, payments)) ...[
+              if (_collects(d, payments)) ...[
                 InfoBanner(
                   icon: Icons.payments_outlined,
-                  text: 'COD: the rider collects ${Fmt.money(d.codAmount)} from the receiver.',
+                  text:
+                      '${_isCod(d, payments) ? 'COD: the' : 'The'} rider collects ${Fmt.money(d.codAmount)} from the receiver.',
                 ),
                 const SizedBox(height: 12),
               ],
