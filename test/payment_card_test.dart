@@ -81,6 +81,36 @@ Future<List<PaymentChoice?>> _show(WidgetTester tester, _Repo repo, DeliveryColl
   return settled;
 }
 
+/// The card at the top of a long list, as on the POD page. The list disposes children that scroll far away.
+Future<List<PaymentChoice?>> _showInList(WidgetTester tester, _Repo repo, DeliveryCollection c) async {
+  tester.view.physicalSize = const Size(420, 800);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final settled = <PaymentChoice?>[];
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [podRepositoryProvider.overrideWithValue(repo)],
+      child: MaterialApp(
+        home: Scaffold(
+          body: ListView(
+            children: [
+              PaymentCard(shipmentId: 's1', collection: c, onSettled: settled.add, now: () => _now),
+              for (var i = 0; i < 10; i++) SizedBox(height: 400, child: Text('row $i')),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return settled;
+}
+
+Future<void> _scrollTo(WidgetTester tester, double offset) async {
+  tester.state<ScrollableState>(find.byType(Scrollable).first).position.jumpTo(offset);
+  await tester.pump();
+}
+
 Future<void> _tap(WidgetTester tester, String text) async {
   await tester.ensureVisible(find.text(text));
   await tester.tap(find.text(text));
@@ -219,6 +249,41 @@ void main() {
   testWidgets('paid state shows the amount actually received online', (tester) async {
     await _show(tester, _Repo(), _due(paid: true, paymentId: 'pay_9', paidAmount: 480));
     expect(find.text('₹480.00 received online'), findsOneWidget);
+  });
+
+  testWidgets('cash stays ticked after scrolling the card away and back', (tester) async {
+    final settled = await _showInList(tester, _Repo(), _due());
+    await _tap(tester, 'Cash (or UPI to you)');
+    await tester.tap(find.byKey(const Key('cash-collected')));
+    await tester.pumpAndSettle();
+    expect(settled.last, isA<PaidCash>());
+
+    await _scrollTo(tester, 3000);
+    expect(find.text('row 0'), findsNothing);
+    await _scrollTo(tester, 0);
+
+    expect(find.text('How is the customer paying?'), findsNothing);
+    expect(tester.widget<CheckboxListTile>(find.byKey(const Key('cash-collected'))).value, isTrue);
+    expect(settled.last, isA<PaidCash>());
+  });
+
+  testWidgets('QR keeps checking while scrolled away, so a payment made then is seen', (tester) async {
+    final waiting = _due(qr: 'https://qr/1.png', closeBy: open);
+    final repo = _Repo()
+      ..qrs.add(waiting)
+      ..statuses.addAll([waiting, _due(paid: true, paymentId: 'pay_1')]);
+    final settled = await _showInList(tester, repo, _due());
+    await _tap(tester, 'Online (UPI QR)');
+
+    await _scrollTo(tester, 3000);
+    await tester.pump(PaymentCard.pollEvery);
+    await tester.pump(PaymentCard.pollEvery);
+    await tester.pump();
+    expect(settled.last, isA<PaidOnline>());
+
+    await _scrollTo(tester, 0);
+    expect(find.text('₹450.00 received online'), findsOneWidget);
+    expect(repo.opens, 1);
   });
 
   testWidgets('polling stops when the card goes away', (tester) async {

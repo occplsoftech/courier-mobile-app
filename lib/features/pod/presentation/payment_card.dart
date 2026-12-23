@@ -62,7 +62,12 @@ class PaymentCard extends ConsumerStatefulWidget {
   ConsumerState<PaymentCard> createState() => _PaymentCardState();
 }
 
-class _PaymentCardState extends ConsumerState<PaymentCard> {
+class _PaymentCardState extends ConsumerState<PaymentCard> with AutomaticKeepAliveClientMixin {
+  /// The page's list disposes children scrolled out of view. This card must outlive that: the page still holds the
+  /// choice, and an open QR has to keep being checked for the payment.
+  @override
+  bool get wantKeepAlive => true;
+
   late DeliveryCollection _c = widget.collection;
   late _View _view = _c.paid ? _View.online : _View.choose;
   bool _cashTaken = false;
@@ -182,24 +187,27 @@ class _PaymentCardState extends ConsumerState<PaymentCard> {
   };
 
   @override
-  Widget build(BuildContext context) => Card(
-    margin: const EdgeInsets.only(bottom: 14),
-    clipBehavior: Clip.antiAlias,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _header(),
-        Padding(
-          padding: const EdgeInsets.all(14),
-          child: switch (_view) {
-            _View.choose => _choose(),
-            _View.cash => _cash(),
-            _View.online => _online(),
-          },
-        ),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    super.build(context);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 14),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _header(),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: switch (_view) {
+              _View.choose => _choose(),
+              _View.cash => _cash(),
+              _View.online => _online(),
+            },
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _header() => Container(
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
