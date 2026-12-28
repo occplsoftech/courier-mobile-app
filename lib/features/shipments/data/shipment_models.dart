@@ -156,7 +156,15 @@ class StatusEvent {
     this.remarks,
     this.branchId,
     this.manifestId,
+    this.step,
+    this.title,
   });
+
+  /// UNDELIVERED, REATTEMPT, RTO_STARTED, RTO_MOVING, RTO_RECEIVED or RETURNED; null for an ordinary step.
+  final String? step;
+
+  /// The step in words, e.g. "Undelivered (attempt 1)".
+  final String? title;
 
   final String status;
   final DateTime at;
@@ -172,6 +180,8 @@ class StatusEvent {
     remarks: jStr(j['remarks']),
     branchId: jStr(j['branchId']),
     manifestId: jStr(j['manifestId']),
+    step: jStr(j['step']),
+    title: jStr(j['title']),
   );
 }
 
@@ -466,6 +476,17 @@ class DeliveryAttempt {
     open: j['open'] == true,
     returnDue: j['returnDue'] == true,
   );
+
+  /// What the shipment's status reads as now when a delivery failed or it is going back to the sender: the
+  /// [statusStyle] code and the words. Null when the status itself is right.
+  static ({String code, String label})? currentOf(ShipmentDetail s) {
+    if (s.raw['rto'] is Map && !const {'RETURNED', 'DELIVERED', 'CANCELLED'}.contains(s.status)) {
+      return (code: 'RTO', label: 'Returning to sender (RTO)');
+    }
+    final a = ofShipment(s);
+    if (a == null || !a.open || s.status != 'IN_SCAN') return null;
+    return (code: 'NOT_DELIVERED', label: 'Undelivered (attempt ${a.attempts})');
+  }
 
   /// Null when the shipment has never failed a delivery.
   static DeliveryAttempt? ofShipment(ShipmentDetail s) {

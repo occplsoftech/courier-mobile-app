@@ -218,7 +218,7 @@ class ShipmentViewBody extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  _HeroStatus(s.status),
+                  _HeroStatus(s.status, now: DeliveryAttempt.currentOf(s)),
                 ],
               ),
               const SizedBox(height: 18),
@@ -489,7 +489,18 @@ class ShipmentViewBody extends ConsumerWidget {
   static List<TimelineEntry> _timeline(ShipmentView v, String? Function(String?) branch) {
     final entries = [
       for (final h in v.history)
-        TimelineEntry(status: h.status, at: h.at, location: branch(h.branchId), remarks: h.remarks),
+        TimelineEntry(
+          // The colour of the step: red for a failed attempt and a return.
+          status: switch (h.step) {
+            'UNDELIVERED' => 'NOT_DELIVERED',
+            'RTO_STARTED' || 'RTO_MOVING' || 'RTO_RECEIVED' => 'RTO',
+            _ => h.status,
+          },
+          title: h.title,
+          at: h.at,
+          location: branch(h.branchId),
+          remarks: h.remarks,
+        ),
       for (final e in v.exceptions) ...[
         TimelineEntry(status: e.type, at: e.raisedAt, location: branch(e.hubBranchId), remarks: e.remarks),
         if (e.resolvedAt != null)
@@ -506,18 +517,19 @@ class ShipmentViewBody extends ConsumerWidget {
 }
 
 class _HeroStatus extends StatelessWidget {
-  const _HeroStatus(this.status);
+  const _HeroStatus(this.status, {this.now});
 
   final String status;
+  final ({String code, String label})? now;
 
   @override
   Widget build(BuildContext context) {
-    final style = statusStyle(status);
+    final style = statusStyle(now?.code ?? status);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
       child: Text(
-        style.label,
+        now?.label ?? style.label,
         style: TextStyle(color: style.color, fontWeight: FontWeight.w700, fontSize: 12),
       ),
     );

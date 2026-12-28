@@ -50,9 +50,12 @@ import '../theme/app_theme.dart';
 };
 
 class StatusBadge extends StatelessWidget {
-  const StatusBadge(this.status, {super.key});
+  const StatusBadge(this.status, {super.key, this.label});
 
   final String status;
+
+  /// Shown instead of the status's own words.
+  final String? label;
 
   @override
   Widget build(BuildContext context) {
@@ -61,7 +64,7 @@ class StatusBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(color: AppColors.tint(style.color), borderRadius: BorderRadius.circular(20)),
       child: Text(
-        style.label,
+        label ?? style.label,
         style: TextStyle(color: AppColors.onTint(style.color), fontSize: 12, fontWeight: FontWeight.w700),
       ),
     );

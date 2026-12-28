@@ -6,9 +6,12 @@ import 'status_badge.dart';
 
 /// One recorded movement event. Built only from server history; never invented.
 class TimelineEntry {
-  const TimelineEntry({required this.status, required this.at, this.location, this.remarks, this.by});
+  const TimelineEntry({required this.status, required this.at, this.location, this.remarks, this.by, this.title});
 
   final String status;
+
+  /// The step in words when the status alone does not say it (a failed attempt, a return).
+  final String? title;
   final DateTime at;
   final String? location;
   final String? remarks;
@@ -72,7 +75,7 @@ class _Row extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  StatusBadge(entry.status),
+                  StatusBadge(entry.status, label: entry.title),
                   const SizedBox(height: 4),
                   Text(
                     MovementTimeline._format.format(entry.at.toLocal()),
