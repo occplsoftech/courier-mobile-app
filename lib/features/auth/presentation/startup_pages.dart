@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:branch_ops/core/i18n/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/state_views.dart';

@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:branch_ops/core/i18n/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/i18n/i18n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/ui.dart';
@@ -506,7 +507,7 @@ class _MonthState extends ConsumerState<_Month> {
     final number = DateTime.parse(d.date).day;
     return Semantics(
       key: ValueKey('day-$number'),
-      label: '${dayText(d.date, 'd MMMM')}: ${_label(d)}',
+      label: tr('${dayText(d.date, 'd MMMM')}: ${_label(d)}'),
       button: color != null,
       excludeSemantics: true,
       onTap: color == null ? null : () => setState(() => _picked = on ? null : d.date),

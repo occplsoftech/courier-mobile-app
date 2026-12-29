@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:branch_ops/core/i18n/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -45,13 +45,13 @@ final branchWalletProvider = FutureProvider<BranchWallet?>((ref) async {
 
 /// "Good morning, Mohan". An account without a name has its e-mail address there, which is not a greeting.
 String greeting(DateTime now, String name) {
-  final part = now.hour < 12
-      ? 'morning'
+  final hello = now.hour < 12
+      ? 'Good morning'
       : now.hour < 17
-      ? 'afternoon'
-      : 'evening';
+      ? 'Good afternoon'
+      : 'Good evening';
   final first = name.trim().split(RegExp(r'\s+')).first;
-  return first.isEmpty || first.contains('@') ? 'Good $part' : 'Good $part, $first';
+  return first.isEmpty || first.contains('@') ? hello : '$hello, $first';
 }
 
 /// Crimson top bar on the main screens: menu button, greeting, branch, attendance, wallet balance.

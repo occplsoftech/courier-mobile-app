@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:branch_ops/core/i18n/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/i18n/i18n.dart';
 import '../../../core/auth/permissions.dart';
 import '../../../core/format.dart';
 import '../../../core/theme/app_theme.dart';
@@ -218,7 +219,8 @@ class ShipmentViewBody extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  _HeroStatus(s.status, now: DeliveryAttempt.currentOf(s)),
+                  const SizedBox(width: 8),
+                  Flexible(child: _HeroStatus(s.status, now: DeliveryAttempt.currentOf(s))),
                 ],
               ),
               const SizedBox(height: 18),
@@ -554,11 +556,11 @@ class _HeroFact extends StatelessWidget {
             TextSpan(
               children: [
                 TextSpan(
-                  text: '$label  ',
+                  text: '${tr(label)}  ',
                   style: const TextStyle(color: Colors.white, fontSize: 12),
                 ),
                 TextSpan(
-                  text: value,
+                  text: tr(value),
                   style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13),
                 ),
               ],

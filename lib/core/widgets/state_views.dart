@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:branch_ops/core/i18n/material.dart';
 
 import '../network/api_exception.dart';
 import '../theme/app_theme.dart';

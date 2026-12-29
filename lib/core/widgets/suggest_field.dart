@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:branch_ops/core/i18n/material.dart';
 
 /// A text field that lists matching options under it while typing.
 class SuggestField<T extends Object> extends StatelessWidget {

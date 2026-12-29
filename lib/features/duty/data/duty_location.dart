@@ -3,17 +3,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/i18n/i18n.dart';
 import '../../../core/platform.dart';
 
 /// Location sampling while on duty: about every 60 s, at most one point per
 /// 25 m, through geolocator's foreground service with a permanent notification.
-final dutyLocationSettings = AndroidSettings(
+AndroidSettings get dutyLocationSettings => AndroidSettings(
   accuracy: LocationAccuracy.high,
   intervalDuration: const Duration(seconds: 60),
   distanceFilter: 25,
-  foregroundNotificationConfig: const ForegroundNotificationConfig(
-    notificationTitle: 'Sharing your location',
-    notificationText: 'With your branch, until you end duty or mark Out',
+  foregroundNotificationConfig: ForegroundNotificationConfig(
+    notificationTitle: tr('Sharing your location'),
+    notificationText: tr('With your branch, until you end duty or mark Out'),
     enableWakeLock: true,
     setOngoing: true,
   ),
