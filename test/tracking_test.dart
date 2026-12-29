@@ -66,6 +66,29 @@ void main() {
     );
   });
 
+  test('a failed attempt and a return are named, not shown as ordinary movement', () {
+    final e = StatusEvent.fromJson({
+      'status': 'IN_SCAN',
+      'changedAt': '2026-12-23T09:00:00Z',
+      'step': 'UNDELIVERED',
+      'title': 'Undelivered (attempt 1)',
+    });
+    expect((e.step, e.title), ('UNDELIVERED', 'Undelivered (attempt 1)'));
+
+    ShipmentDetail s(String status, Map<String, dynamic> raw) =>
+        ShipmentDetail(id: 's1', shipmentNumber: 'BK1', trackingNumber: 'BK1', status: status, raw: raw);
+    final failed = {
+      'undelivered': {'attempts': 2, 'open': true},
+    };
+    expect(DeliveryAttempt.currentOf(s('IN_SCAN', failed))?.label, 'Undelivered (attempt 2)');
+    expect(DeliveryAttempt.currentOf(s('OUT_FOR_DELIVERY', failed)), isNull);
+    expect(
+      DeliveryAttempt.currentOf(s('DISPATCHED', {'rto': <String, dynamic>{}}))?.label,
+      'Returning to sender (RTO)',
+    );
+    expect(DeliveryAttempt.currentOf(s('RETURNED', {'rto': <String, dynamic>{}})), isNull);
+  });
+
   test('charges keep server lines and net amount, discount shown negative', () {
     final c = Charges.fromJson({
       'freight': 400,
