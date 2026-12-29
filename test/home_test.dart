@@ -5,7 +5,7 @@ import 'package:branch_ops/features/shell/branch_header.dart';
 import 'package:branch_ops/features/tracking/presentation/track_page.dart';
 import 'package:branch_ops/router.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:branch_ops/core/i18n/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 

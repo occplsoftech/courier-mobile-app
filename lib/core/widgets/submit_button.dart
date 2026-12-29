@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:branch_ops/core/i18n/material.dart';
 
 /// Primary button that disables itself while [onPressed] runs, so a double tap
 /// cannot send the same booking, THC, DRS or delivery twice.

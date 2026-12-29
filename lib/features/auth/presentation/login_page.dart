@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:branch_ops/core/i18n/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/i18n/language_switch.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/ui.dart';
@@ -120,7 +121,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                             textAlign: TextAlign.center,
                             style: TextStyle(color: Colors.white),
                           ),
-                          const SizedBox(height: 28),
+                          const SizedBox(height: 16),
+                          const Center(child: LanguageSwitch()),
+                          const SizedBox(height: 20),
                           Card(
                             elevation: 8,
                             child: Padding(

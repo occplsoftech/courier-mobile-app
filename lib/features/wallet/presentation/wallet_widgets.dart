@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:branch_ops/core/i18n/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -274,12 +274,13 @@ class _ManualMoneySheetState extends ConsumerState<_ManualMoneySheet> {
   Future<void> _save() async {
     if (_busy || !_form.currentState!.validate()) return;
     final amount = num.parse(_amount.text);
+    final wallet = widget.wallet.branchName ?? widget.wallet.walletNumber;
     final ok = await confirmAction(
       context,
       title: widget.credit ? 'Credit wallet?' : 'Debit wallet?',
-      message:
-          '${widget.credit ? 'Add' : 'Take'} ${Fmt.money(amount)} ${widget.credit ? 'to' : 'from'} '
-          '${widget.wallet.branchName ?? widget.wallet.walletNumber} as ${subTypeLabel(_subType)}.',
+      message: widget.credit
+          ? 'Add ${Fmt.money(amount)} to $wallet as ${subTypeLabel(_subType)}.'
+          : 'Take ${Fmt.money(amount)} from $wallet as ${subTypeLabel(_subType)}.',
       confirmLabel: widget.credit ? 'Credit' : 'Debit',
     );
     if (!ok || !mounted) return;

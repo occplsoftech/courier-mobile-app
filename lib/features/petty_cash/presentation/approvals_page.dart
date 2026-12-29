@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:branch_ops/core/i18n/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/i18n/i18n.dart';
 import '../../../core/format.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
@@ -173,7 +174,7 @@ class _PettyApprovalsPageState extends ConsumerState<PettyApprovalsPage> {
                   h.proofImageUrl!,
                   height: 160,
                   fit: BoxFit.cover,
-                  semanticLabel: 'Proof photo',
+                  semanticLabel: tr('Proof photo'),
                   errorBuilder: (_, _, _) => Container(
                     height: 80,
                     color: AppColors.tint(color),

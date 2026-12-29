@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:branch_ops/core/i18n/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -285,9 +285,12 @@ class _PendingThumb extends StatelessWidget {
                       onTap: onRetry,
                       child: const Padding(
                         padding: EdgeInsets.all(4),
-                        child: Text(
-                          'Retry',
-                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'Retry',
+                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                          ),
                         ),
                       ),
                     ),

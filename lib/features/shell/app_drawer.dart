@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:branch_ops/core/i18n/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/i18n/language_switch.dart';
 import '../../core/auth/permissions.dart';
 import '../../core/format.dart';
 import '../../core/theme/app_theme.dart';
@@ -271,6 +272,22 @@ class AppDrawer extends ConsumerWidget {
                             wallet: short || wallet == null ? null : Fmt.money(wallet.available),
                           ),
                           const SizedBox(height: 6),
+                          const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 10),
+                            child: Row(
+                              children: [
+                                IconBadge(Icons.translate, color: AppColors.indigo, size: 32),
+                                SizedBox(width: 12),
+                                Expanded(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerRight,
+                                    child: LanguageSwitch(),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                           _Pill(
                             title: 'Sign out',
                             icon: Icons.logout,

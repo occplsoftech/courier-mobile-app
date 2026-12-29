@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:branch_ops/core/i18n/material.dart';
 
 /// Crimson brand with one bright colour per job. The named colours are dark enough for text on white and on
 /// their own [tint]; the bright version of each is its [gradient], used behind icons and large buttons.

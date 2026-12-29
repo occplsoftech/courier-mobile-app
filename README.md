@@ -91,7 +91,7 @@ flutter test test_screenshots --update-goldens
 
 ```
 lib/
-  core/        config, network (Dio client, auth refresh, API envelope, errors), theme, shared widgets, scan codes
+  core/        config, network (Dio client, auth refresh, API envelope, errors), theme, shared widgets, scan codes, languages (i18n)
   features/
     auth/          sign in, session restore and refresh, permissions
     attendance/    In, Out, own month, today's staff
@@ -106,6 +106,16 @@ lib/
     documents/     PDF labels, loading sheet, THC, DRS, POD; print and share
 assets/fonts/  Roboto for PDFs (Apache 2.0, see Roboto_LICENSE.txt)
 ```
+
+## Languages
+
+English and Marathi, switched on the sign-in page and in the menu; the choice is kept on the phone.
+
+Write texts in plain English and import `core/i18n/material.dart` instead of Flutter's `material.dart`: its `Text`,
+`InputDecoration`, `IconButton` and so on look the text up as they draw. Add the Marathi to
+`lib/core/i18n/marathi.dart`; `test/marathi_test.dart` names any text that is missing. Text that does not pass through
+those widgets (a `TextSpan`, a phone notification) needs `tr('…')`. Names, addresses, remarks and messages from the
+server are shown as they come, and printed papers, exports and the photo stamp stay English.
 
 ## Scanning
 

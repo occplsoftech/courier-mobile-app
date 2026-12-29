@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:branch_ops/core/i18n/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/format.dart';
@@ -350,7 +350,9 @@ class _PaymentCardState extends ConsumerState<PaymentCard> with AutomaticKeepAli
           spacing: 6,
           children: [
             Icon(Icons.hourglass_top, size: 20, color: AppColors.textSecondary),
-            Text('Waiting for payment…', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            Flexible(
+              child: Text('Waiting for payment…', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            ),
           ],
         ),
         if (left != null)
