@@ -383,6 +383,53 @@ void main() {
       expect(sent, 1, reason: 'sending again may raise a second shortage ticket');
     });
 
+    testWidgets('a package scanned while the lost request is still out does not make it checkable', (tester) async {
+      var sent = 0;
+      final pending = Completer<void>();
+      final container = await pumpSignedInApp(tester, permissions: _perms, (r) async {
+        switch (r.path) {
+          case '/api/v1/manifests/m1':
+            return (status: 200, body: ok(sheet()));
+          case '/api/v1/manifests/m1/shipments':
+            return (status: 200, body: ok(rows()));
+          case '/api/v1/shipment-movement/in-scan':
+            sent++;
+            if (sent == 1) await pending.future;
+            throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
+          default:
+            return (status: 200, body: ok(null));
+        }
+      });
+      unawaited(container.read(routerProvider).push('/receive/m1'));
+      await tester.pumpAndSettle();
+      await scan(tester, 'AWB1-001');
+      await tester.tap(find.text('Confirm 1 package'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm'));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(sent, 1, reason: 'the request is out, its answer not back yet');
+
+      // The last package of B1 is scanned while waiting: that scan is not taken, and the request stays uncheckable.
+      await tester.enterText(find.widgetWithText(TextField, 'Or type the package no.'), 'AWB1-002');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump(const Duration(milliseconds: 100));
+      pending.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Receipt not confirmed'), findsOneWidget);
+      await closeResultCard(tester);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining(RegExp(r'Confirm \d packages?')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      expect(find.text('Send again?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(sent, 1);
+    });
+
     testWidgets('lost answer found saved: a short parcel is listed once, as short', (tester) async {
       var saved = false;
       var sent = 0;

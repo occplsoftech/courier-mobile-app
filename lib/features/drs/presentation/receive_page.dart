@@ -115,7 +115,8 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
   void _mark(String raw, SheetWithShipments data) {
     final awb = raw.trim();
     _scan.clear();
-    if (awb.isEmpty) return;
+    // While a receipt is being sent, what it holds must not change under it.
+    if (awb.isEmpty || _submitting) return;
     if (_pickupOf(data) case final pickup?) {
       final (:ack, :tally) = pickup.scan(awb);
       if (ack == ScanAck.added) {
@@ -176,6 +177,8 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
     );
     if (!ok || !mounted) return;
     setState(() => _submitting = true);
+    // Set just before the request goes; null when it never went.
+    bool? sentNoneComplete;
     try {
       if (await _showIfSaved(data) || !mounted) return;
       if (_maybeSent?.unverifiable ?? false) {
@@ -193,6 +196,9 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
         if (!again || !mounted) return;
         setState(() => _submitting = true);
       }
+      // What this request holds, fixed before it goes: a later scan must not change how a lost answer is judged.
+      final noneComplete = _nothingToCheck(pickup);
+      sentNoneComplete = noneComplete;
       final result = await ref
           .read(drsRepositoryProvider)
           .inScan(
@@ -211,7 +217,7 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
           received: {...received},
           missing: missing.isNotEmpty,
           // Once a lost request could not be checked, no later one makes it checkable.
-          unverifiable: (_maybeSent?.unverifiable ?? false) || _nothingToCheck(pickup),
+          unverifiable: (_maybeSent?.unverifiable ?? false) || (sentNoneComplete ?? _nothingToCheck(pickup)),
         );
       }
       if (_maybeSent != null) {
@@ -318,6 +324,7 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
                     label: pickup == null ? 'Scan parcel' : 'Scan packages',
                     icon: Icons.qr_code_scanner,
                     onPressed: () async {
+                      if (_submitting) return;
                       if (pickup != null) {
                         await ScannerPage.scanMany(
                           context,
