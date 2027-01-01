@@ -99,6 +99,9 @@ class _QuickBookingPageState extends ConsumerState<QuickBookingPage> {
   CustomerDetail? _client;
   bool _document = false;
 
+  /// HUB or CUSTOMER, for the whole batch; offered at a hub only.
+  String _bookedAt = 'HUB';
+
   List<PincodeArea>? _areas;
   String? _areaId;
   String? _areasFor;
@@ -174,6 +177,8 @@ class _QuickBookingPageState extends ConsumerState<QuickBookingPage> {
     final mobile = (c?.mobile ?? '').replaceAll(RegExp(r'\D'), '');
     return BookingDraft(
       bookedVia: 'QUICK',
+      // Booked at Customer is for hub bookings only.
+      bookedAt: atHubBranch(ref, listen: false) ? _bookedAt : 'HUB',
       businessCustomerId: c?.id,
       businessCustomerName: c?.name,
       manualShipmentNumber: _v(_F.number),
@@ -472,6 +477,24 @@ class _QuickBookingPageState extends ConsumerState<QuickBookingPage> {
                     _lock(_F.type),
                   ],
                 ),
+                if (atHubBranch(ref)) ...[
+                  const SizedBox(height: 10),
+                  Text.meaning(
+                    'Booked at',
+                    meaning: 'Booked at (where)',
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                  const SizedBox(height: 6),
+                  SegmentedButton<String>(
+                    key: const ValueKey('booked-at'),
+                    segments: const [
+                      ButtonSegment(value: 'HUB', label: Text('Hub'), icon: Icon(Icons.warehouse_outlined)),
+                      ButtonSegment(value: 'CUSTOMER', label: Text('Customer'), icon: Icon(Icons.storefront_outlined)),
+                    ],
+                    selected: {_bookedAt},
+                    onSelectionChanged: _busy ? null : (v) => setState(() => _bookedAt = v.first),
+                  ),
+                ],
               ],
             ),
             SectionCard(

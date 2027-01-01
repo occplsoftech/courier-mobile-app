@@ -8,6 +8,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/ui.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../loading_sheet/data/loading_sheet_repository.dart';
 import '../../masters/data/masters.dart';
 import '../data/drs_repository.dart';
 import 'drs_widgets.dart';
@@ -116,7 +117,7 @@ class _ReceiveTab extends ConsumerWidget {
                   },
                   children: [
                     Text(
-                      'From ${branches[s.fromBranchId]?.label ?? '–'}',
+                      'From ${manifestFrom(pickupFromName: s.pickupFromName, bookingBranchId: s.fromBranchId, branches: branches) ?? '–'}',
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 2),

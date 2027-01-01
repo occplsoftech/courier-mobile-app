@@ -82,7 +82,11 @@ class BookingDraft {
     this.appointmentDeliveryCharge,
     this.insuranceApplicable = false,
     this.bookedVia,
+    this.bookedAt = 'HUB',
   });
+
+  /// HUB, or CUSTOMER when a hub books a parcel still at the customer's premises (hub bookings only).
+  final String bookedAt;
 
   /// Set when booking a vendor's collected pickup: the new shipment is linked back to it.
   final String? pickupId;
@@ -215,6 +219,7 @@ class BookingDraft {
       'appointmentDeliveryCharge': appointmentDelivery ? appointmentDeliveryCharge : null,
       'insuranceApplicable': insuranceApplicable,
       'bookedVia': ?bookedVia,
+      'bookedAt': bookedAt,
       if (t(ewayInvoiceNumber) != null)
         'ewayBill': {
           'invoiceNumber': ewayInvoiceNumber.trim(),
@@ -263,6 +268,7 @@ class BookingDraft {
     String? appointmentTimeSlot,
     Object? appointmentDeliveryCharge = _keep,
     bool? insuranceApplicable,
+    String? bookedAt,
   }) => BookingDraft(
     pickupId: pickupId == _keep ? this.pickupId : pickupId as String?,
     pickupNo: pickupNo == _keep ? this.pickupNo : pickupNo as String?,
@@ -302,6 +308,7 @@ class BookingDraft {
         ? this.appointmentDeliveryCharge
         : appointmentDeliveryCharge as num?,
     insuranceApplicable: insuranceApplicable ?? this.insuranceApplicable,
+    bookedAt: bookedAt ?? this.bookedAt,
   );
 
   static const _keep = Object();

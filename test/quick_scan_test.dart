@@ -8,8 +8,15 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fakes.dart';
 
-Map<String, dynamic> _shipment({String status = 'DISPATCHED', String next = 'branch-1', int qty = 10}) => {
+Map<String, dynamic> _shipment({
+  String status = 'DISPATCHED',
+  String next = 'branch-1',
+  int qty = 10,
+  bool atCustomer = false,
+}) => {
   'id': 's1',
+  if (atCustomer) 'bookedAt': 'CUSTOMER',
+  if (atCustomer) 'pickupReceivedAt': null,
   'shipmentNumber': 'PUN-26-1035',
   'trackingNumber': 'AWB100',
   'status': status,
@@ -155,7 +162,41 @@ void main() {
       expect(body['manifestNumber'], 'LS-1');
       expect(body['missingTrackingNumbers'], isEmpty);
       expect(body.containsKey('remarks'), isFalse);
+      expect(body.containsKey('scannedPackages'), isFalse, reason: 'a hub parcel in-scans as before');
       expect(find.text('In-scan done'), findsOneWidget);
+    });
+
+    testWidgets('a parcel picked up from the customer goes in with every package label', (t) async {
+      await open(t, server(_shipment(qty: 2, atCustomer: true)), '/quick-scan/in');
+      await type(t, 'AWB100-001');
+      await type(t, 'AWB100-002');
+      await submit(t, 'In-scan');
+      final body = inScans.single.data as Map;
+      expect(body['trackingNumbers'], ['AWB100']);
+      expect(body['scannedPackages'], ['AWB100-001', 'AWB100-002']);
+      expect(find.text('In-scan done'), findsOneWidget);
+    });
+
+    testWidgets('pickup parcel scanned by printed labels: the exact AWB goes in trackingNumbers', (t) async {
+      await open(t, server(_shipment(qty: 2, atCustomer: true)), '/quick-scan/in');
+      await type(t, 'PUN-26-1035-001');
+      await type(t, 'PUN-26-1035-002');
+      await submit(t, 'In-scan');
+      final body = inScans.single.data as Map;
+      expect(body['trackingNumbers'], ['AWB100'], reason: 'never the scanned label or shipment no.');
+      expect(body['scannedPackages'], ['AWB100-001', 'AWB100-002']);
+    });
+
+    testWidgets('a pickup parcel cannot go in short', (t) async {
+      await open(t, server(_shipment(qty: 2, atCustomer: true)), '/quick-scan/in');
+      await type(t, 'AWB100-001');
+      await submit(t, 'In-scan');
+      expect(find.text('Short shipment received'), findsNothing);
+      expect(
+        find.text('Scan every package label of PUN-26-1035. A pickup parcel is received only when all are scanned.'),
+        findsOneWidget,
+      );
+      expect(inScans, isEmpty);
     });
 
     testWidgets('8 of 10: popup, note, and the shortage goes with the in scan for branch staff', (t) async {

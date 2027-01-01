@@ -110,10 +110,16 @@ class LoadingSheetTile extends ConsumerWidget {
       trailing: StatusBadge(sheet.status),
       onTap: onTap ?? () => context.push('/loading-sheets/${sheet.id}'),
       children: [
-        Text(
-          'To $to',
-          style: const TextStyle(color: AppColors.textSecondary, fontWeight: FontWeight.w600),
-        ),
+        if (sheet.pickupToHub)
+          Text(
+            'Pickup to my hub · From ${sheet.fromLabel(branches) ?? '–'}',
+            style: const TextStyle(color: AppColors.textSecondary, fontWeight: FontWeight.w600),
+          )
+        else
+          Text(
+            'To $to',
+            style: const TextStyle(color: AppColors.textSecondary, fontWeight: FontWeight.w600),
+          ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,

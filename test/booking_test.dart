@@ -99,6 +99,12 @@ void main() {
       expect(body.containsKey('ewayBill'), isFalse);
     });
 
+    test('booked at: Hub by default, Customer when chosen', () {
+      expect(_ready.bookedAt, 'HUB');
+      expect(_ready.toCreateRequest('b')['bookedAt'], 'HUB');
+      expect(_ready.copyWith(bookedAt: 'CUSTOMER').toCreateRequest('b')['bookedAt'], 'CUSTOMER');
+    });
+
     test('extra charges are sent for the server to price; door charge only for door delivery', () {
       final d = _ready.copyWith(
         otherCharges: 50,
@@ -165,12 +171,23 @@ void main() {
     var unserviceable = false;
     var keyReused = false;
 
+    /// The signed-in branch (branch-1) is a hub.
+    var hubBranch = false;
+
     Future<FakeResponse> server(RequestOptions r, {required bool timeoutOnCreate, bool oldServer = false}) async {
       switch (r.path) {
         case '/api/v1/auth/refresh':
           return (status: 200, body: ok(loginJson()));
         case '/api/v1/branches/directory':
-          return (status: 200, body: ok({'content': <Object>[]}));
+          return (
+            status: 200,
+            body: ok({
+              'content': [
+                if (hubBranch)
+                  {'id': 'branch-1', 'branchCode': 'HUB', 'branchName': 'Central Hub', 'branchType': 'HUB'},
+              ],
+            }),
+          );
         case '/api/v1/master/service-types':
           return (
             status: 200,
@@ -313,7 +330,9 @@ void main() {
       bool notServed = false,
       List<TextLine> photo = const [],
       bool inBrowser = false,
+      bool atHub = false,
     }) async {
+      hubBranch = atHub;
       creates = [];
       bookedMode = null;
       previews = [];
@@ -404,6 +423,39 @@ void main() {
       expect(find.text('Shipment copy'), findsOneWidget, reason: 'print the web Shipment Copy right after booking');
       expect(find.text('Print labels'), findsOneWidget);
       expect(container.read(bookingDraftProvider).senderName, isEmpty, reason: 'draft cleared after booking');
+    });
+
+    testWidgets('at a hub: Booked at Hub by default, Customer can be chosen and is booked', (tester) async {
+      await openBooking(tester, timeoutOnCreate: false, atHub: true);
+      expect(find.text('BOOKED AT'), findsOneWidget);
+      expect(tester.widget<SegmentedButton<String>>(find.byKey(const ValueKey('booked-at'))).selected, {'HUB'});
+      await tester.ensureVisible(find.byKey(const ValueKey('booked-at')));
+      await tester.tap(find.text('Customer'));
+      await tester.pumpAndSettle();
+      await goToReview(tester);
+      await tester.ensureVisible(find.text('Confirm booking'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm booking'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Book'));
+      await tester.pumpAndSettle();
+      expect((creates.single.data as Map)['bookedAt'], 'CUSTOMER');
+    });
+
+    testWidgets('not a hub: no Booked at choice, booked at Hub', (tester) async {
+      final container = await openBooking(tester, timeoutOnCreate: false);
+      // A draft left from a hub session must not book a branch parcel at the customer.
+      container.read(bookingDraftProvider.notifier).update((d) => d.copyWith(bookedAt: 'CUSTOMER'));
+      await tester.pumpAndSettle();
+      expect(find.text('BOOKED AT'), findsNothing);
+      await goToReview(tester);
+      await tester.ensureVisible(find.text('Confirm booking'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm booking'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Book'));
+      await tester.pumpAndSettle();
+      expect((creates.single.data as Map)['bookedAt'], 'HUB');
     });
 
     testWidgets('booked screen shows no amount for a credit (TBB) shipment', (tester) async {

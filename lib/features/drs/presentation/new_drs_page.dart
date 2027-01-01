@@ -101,6 +101,19 @@ class _NewDrsPageState extends ConsumerState<NewDrsPage> {
       final detail = await ref.read(shipmentRepositoryProvider).byAwb(awb);
       if (!mounted) return;
       final found = ShipmentSummary.fromJson(detail.raw);
+      if (found.awaitingPickup) {
+        // Booked at the customer: it comes in on a pickup sheet, received by package scans only.
+        showFailure(
+          context,
+          ApiException(
+            ApiErrorKind.validation,
+            found.status == 'BOOKED'
+                ? '${found.number} is still at the customer. Bring it in on a Pickup to my hub manifest and receive it first.'
+                : '${found.number} is picked up from the customer. Receive it at Manifest Receive by scanning every package label.',
+          ),
+        );
+        return;
+      }
       if (localAtBookingBranch(found, bookingBranchId: detail.bookingBranchId, branchId: _branchId)) {
         // Booked here for a local address: this branch delivers it itself, no manifest or in-scan.
         setState(() {
