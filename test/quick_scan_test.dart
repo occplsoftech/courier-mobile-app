@@ -177,6 +177,16 @@ void main() {
       expect(find.text('In-scan done'), findsOneWidget);
     });
 
+    testWidgets('pickup parcel scanned by printed labels: the exact AWB goes in trackingNumbers', (t) async {
+      await open(t, server(_shipment(qty: 2, atCustomer: true)), '/quick-scan/in');
+      await type(t, 'PUN-26-1035-001');
+      await type(t, 'PUN-26-1035-002');
+      await submit(t, 'In-scan');
+      final body = inScans.single.data as Map;
+      expect(body['trackingNumbers'], ['AWB100'], reason: 'never the scanned label or shipment no.');
+      expect(body['scannedPackages'], ['AWB100-001', 'AWB100-002']);
+    });
+
     testWidgets('a pickup parcel cannot go in short', (t) async {
       await open(t, server(_shipment(qty: 2, atCustomer: true)), '/quick-scan/in');
       await type(t, 'AWB100-001');

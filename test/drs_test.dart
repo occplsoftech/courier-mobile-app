@@ -352,6 +352,41 @@ void main() {
       expect(find.textContaining('TKT-4'), findsOneWidget);
     });
 
+    testWidgets('labels typed by shipment no.: the exact AWB goes in trackingNumbers', (tester) async {
+      RequestOptions? inScan;
+      final container = await pumpSignedInApp(tester, permissions: _perms, (r) async {
+        switch (r.path) {
+          case '/api/v1/manifests/m1':
+            return (status: 200, body: ok(sheet()));
+          case '/api/v1/manifests/m1/shipments':
+            return (status: 200, body: ok(rows()));
+          case '/api/v1/shipment-movement/in-scan':
+            inScan = r;
+            return (
+              status: 200,
+              body: ok({
+                'results': [
+                  {'reference': 'AWB1', 'success': true},
+                ],
+                'successCount': 1,
+                'failureCount': 0,
+              }),
+            );
+          default:
+            return (status: 200, body: ok(null));
+        }
+      });
+      unawaited(container.read(routerProvider).push('/receive/m1'));
+      await tester.pumpAndSettle();
+      await scan(tester, 'B1-001');
+      await scan(tester, 'b1-002');
+      await confirm(tester, 'Confirm 2 packages');
+      final body = inScan!.data as Map<String, dynamic>;
+      expect(body['trackingNumbers'], ['AWB1'], reason: 'never a label or shipment no.');
+      expect(body['scannedPackages'], ['AWB1-001', 'AWB1-002']);
+      expect(body['missingTrackingNumbers'], ['AWB2']);
+    });
+
     testWidgets('answer lost with no parcel complete: not sent again without a warning', (tester) async {
       var sent = 0;
       final container = await pumpSignedInApp(tester, permissions: _perms, (r) async {
@@ -389,6 +424,58 @@ void main() {
       expect(sent, 2, reason: 'only when the user says so');
       await tester.pumpAndSettle(const Duration(seconds: 10));
     });
+  });
+
+  testWidgets('hub direct: a customer parcel received at the hub is listed, scanned and put on a DRS', (tester) async {
+    final lists = <RequestOptions>[];
+    final container = await pumpSignedInApp(tester, permissions: _perms, (r) async {
+      return switch (r.path) {
+        '/api/v1/shipments' => () {
+          lists.add(r);
+          final hub = r.queryParameters['unassignedDeliveryBranch'] == true;
+          return (
+            status: 200,
+            body: ok({
+              'content': [
+                if (hub)
+                  {
+                    'id': 's5',
+                    'shipmentNumber': 'B5',
+                    'trackingNumber': 'AWB5',
+                    'status': 'READY_FOR_MANIFEST',
+                    'currentLocationId': 'branch-1',
+                    'bookingBranchId': 'branch-1',
+                    'bookedAt': 'CUSTOMER',
+                    'pickupReceivedAt': '2027-01-01T10:00:00Z',
+                    'receiverName': 'Neha',
+                  },
+              ],
+            }),
+          );
+        }(),
+        '/api/v1/master/payment-modes' => (status: 200, body: _paymentModes),
+        '/api/v1/branches/directory' => (
+          status: 200,
+          body: ok({
+            'content': [
+              {'id': 'branch-1', 'branchCode': 'HUB', 'branchName': 'Central Hub', 'branchType': 'HUB'},
+            ],
+          }),
+        ),
+        _ => (status: 200, body: ok(null)),
+      };
+    });
+    unawaited(container.read(routerProvider).push('/drs/new'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hub direct'));
+    await tester.pumpAndSettle();
+    expect(lists.last.queryParameters['status'], 'READY_FOR_MANIFEST');
+    expect(find.text('B5'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Scan or type shipment no. to add'), 'AWB5');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.text('B5 added.'), findsOneWidget);
+    expect(find.text('Generate DRS (1)'), findsOneWidget);
   });
 
   testWidgets('receive: a parcel received earlier is not asked for again nor reported missing', (tester) async {
@@ -706,6 +793,22 @@ void main() {
         find.text('B9 is picked up from the customer. Receive it at Manifest Receive by scanning every package label.'),
         findsOneWidget,
       );
+    });
+
+    testWidgets('booked at the customer and received at the hub: added like any local parcel', (tester) async {
+      final calls = await pumpScan(
+        tester,
+        'READY_FOR_MANIFEST',
+        extra: {
+          'bookingBranchId': 'branch-1',
+          'currentLocationId': 'branch-1',
+          'bookedAt': 'CUSTOMER',
+          'pickupReceivedAt': '2027-01-01T10:00:00Z',
+        },
+      );
+      expect(inScans(calls), isEmpty);
+      expect(find.text('B9 added (local delivery).'), findsOneWidget);
+      expect(find.text('Generate DRS (1)'), findsOneWidget);
     });
 
     testWidgets('booked at another branch: still says it is not dispatched', (tester) async {
