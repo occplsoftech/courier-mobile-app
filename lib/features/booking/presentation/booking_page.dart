@@ -509,7 +509,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
                 _serviceabilityProvider((pincode, d.destinationAreaId!, ref.read(sessionProvider)?.operatingBranchId)),
               ),
             ),
-          if (_atHub(ref)) ...[
+          if (atHubBranch(ref)) ...[
             const _Section('Booked at'),
             SegmentedButton<String>(
               key: const ValueKey('booked-at'),
@@ -1244,7 +1244,7 @@ class _SummaryStepState extends ConsumerState<_SummaryStep> {
     if (branchId == null) return;
     final draft = ref.read(bookingDraftProvider);
     // Booked at Customer is for hub bookings only; a branch always books at the branch.
-    final d = _atHub(ref) ? draft : draft.copyWith(bookedAt: 'HUB');
+    final d = atHubBranch(ref, listen: false) ? draft : draft.copyWith(bookedAt: 'HUB');
     final ok = await confirmAction(
       context,
       title: 'Confirm booking?',
@@ -1480,11 +1480,12 @@ class _StepHeader extends StatelessWidget {
   );
 }
 
-/// The signed-in branch is a hub: only a hub can book a parcel as Booked at Customer.
-bool _atHub(WidgetRef ref) =>
-    (ref.watch(branchNamesProvider).value ?? const <String, Branch>{})[ref.watch(sessionProvider)?.operatingBranchId]
-        ?.isHub ??
-    false;
+/// The signed-in branch is a hub: only a hub can book a parcel as Booked at Customer. [listen] false outside build.
+bool atHubBranch(WidgetRef ref, {bool listen = true}) {
+  final branches = listen ? ref.watch(branchNamesProvider) : ref.read(branchNamesProvider);
+  final branchId = (listen ? ref.watch(sessionProvider) : ref.read(sessionProvider))?.operatingBranchId;
+  return (branches.value ?? const <String, Branch>{})[branchId]?.isHub ?? false;
+}
 
 class _Section extends StatelessWidget {
   const _Section(this.text);
