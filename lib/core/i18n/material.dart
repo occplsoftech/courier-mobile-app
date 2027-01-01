@@ -29,14 +29,25 @@ class Text extends m.Text {
     super.textScaler,
     super.maxLines,
     super.semanticsLabel,
-  });
+  }) : meaning = null;
+
+  /// English [data] whose Marathi comes from the dictionary key [meaning]: for an English text that means different
+  /// things in different places.
+  const Text.meaning(super.data, {required this.meaning, super.key, super.style, super.textAlign}) : super();
 
   /// The spans' own texts are not looked up: use [tr] in them.
   const Text.rich(super.textSpan, {super.key, super.style, super.textAlign, super.overflow, super.maxLines})
-    : super.rich();
+    : meaning = null,
+      super.rich();
+
+  /// See [Text.meaning].
+  final String? meaning;
 
   @override
-  String? get data => trn(super.data);
+  String? get data => switch (super.data) {
+    final d? when meaning != null => trMeaning(d, meaning!),
+    final d => trn(d),
+  };
 
   @override
   String? get semanticsLabel => trn(super.semanticsLabel);

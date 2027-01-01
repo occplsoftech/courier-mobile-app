@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:branch_ops/features/loading_sheet/presentation/loading_sheet_detail_page.dart';
 import 'package:branch_ops/core/format.dart';
 import 'package:branch_ops/core/network/api_client.dart';
+import 'package:branch_ops/core/widgets/result_animation.dart';
 import 'package:branch_ops/features/drs/data/drs_repository.dart';
 import 'package:branch_ops/features/drs/data/pickup_receipt.dart';
 import 'package:branch_ops/features/quick_scan/data/package_tally.dart';
@@ -289,6 +290,105 @@ void main() {
     expect(body['missingTrackingNumbers'], ['AWB3']);
     expect(body['manifestNumber'], 'LS-9');
     expect(find.textContaining('TKT-3'), findsOneWidget);
+  });
+
+  group('pickup receipt results', () {
+    Map<String, dynamic> sheet() => {
+      'id': 'm1',
+      'manifestNumber': 'LS-9',
+      'status': 'DISPATCHED',
+      'bookingBranchId': 'branch-1',
+      'deliveryBranchId': 'branch-1',
+      'pickupToHub': true,
+      'pickupFromName': 'Asha Traders',
+    };
+    List<Map<String, dynamic>> rows() => [
+      {'id': 's1', 'shipmentNumber': 'B1', 'trackingNumber': 'AWB1', 'status': 'DISPATCHED', 'numberOfPackages': 2},
+      {'id': 's2', 'shipmentNumber': 'B2', 'trackingNumber': 'AWB2', 'status': 'DISPATCHED', 'numberOfPackages': 1},
+    ];
+
+    Future<void> scan(WidgetTester tester, String v) async {
+      await tester.enterText(find.widgetWithText(TextField, 'Or type the package no.'), v);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> confirm(WidgetTester tester, String label) async {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a part-scanned parcel is shown short, not as a clean receipt', (tester) async {
+      final container = await pumpSignedInApp(tester, permissions: _perms, (r) async {
+        return switch (r.path) {
+          '/api/v1/manifests/m1' => (status: 200, body: ok(sheet())),
+          '/api/v1/manifests/m1/shipments' => (status: 200, body: ok(rows())),
+          '/api/v1/shipment-movement/in-scan' => (
+            status: 200,
+            body: ok({
+              'results': [
+                {'reference': 'AWB2', 'success': true},
+              ],
+              'successCount': 1,
+              'failureCount': 0,
+              'shortageTicketNumber': 'TKT-4',
+            }),
+          ),
+          _ => (status: 200, body: ok(null)),
+        };
+      });
+      unawaited(container.read(routerProvider).push('/receive/m1'));
+      await tester.pumpAndSettle();
+      await scan(tester, 'AWB1-001');
+      await scan(tester, 'AWB2-001');
+      await confirm(tester, 'Confirm 2 packages');
+
+      expect(tester.widget<ResultSceneView>(find.byType(ResultSceneView)).kind, ResultKind.warning);
+      expect(find.text('B1: 1 of 2 packages scanned. Not received: it stays on the manifest.'), findsOneWidget);
+      expect(find.textContaining('TKT-4'), findsOneWidget);
+    });
+
+    testWidgets('answer lost with no parcel complete: not sent again without a warning', (tester) async {
+      var sent = 0;
+      final container = await pumpSignedInApp(tester, permissions: _perms, (r) async {
+        switch (r.path) {
+          case '/api/v1/manifests/m1':
+            return (status: 200, body: ok(sheet()));
+          case '/api/v1/manifests/m1/shipments':
+            // Saved or not, a short parcel stays DISPATCHED: nothing to check against.
+            return (status: 200, body: ok(rows()));
+          case '/api/v1/shipment-movement/in-scan':
+            sent++;
+            throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
+          default:
+            return (status: 200, body: ok(null));
+        }
+      });
+      unawaited(container.read(routerProvider).push('/receive/m1'));
+      await tester.pumpAndSettle();
+      await scan(tester, 'AWB1-001');
+      await confirm(tester, 'Confirm 1 package');
+      expect(sent, 1);
+      expect(find.text('Receipt not confirmed'), findsOneWidget);
+      expect(find.textContaining('shortage ticket may already be recorded'), findsOneWidget);
+      await closeResultCard(tester);
+
+      await confirm(tester, 'Confirm 1 package');
+      expect(find.text('Send again?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(sent, 1, reason: 'sending again may raise a second shortage ticket');
+
+      await confirm(tester, 'Confirm 1 package');
+      await tester.tap(find.text('Send again'));
+      await tester.pumpAndSettle();
+      expect(sent, 2, reason: 'only when the user says so');
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+    });
   });
 
   testWidgets('receive: a parcel received earlier is not asked for again nor reported missing', (tester) async {

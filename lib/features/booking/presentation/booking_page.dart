@@ -510,7 +510,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
               ),
             ),
           if (atHubBranch(ref)) ...[
-            const _Section('Booked at'),
+            const _Section('Booked at', meaning: 'Booked at (where)'),
             SegmentedButton<String>(
               key: const ValueKey('booked-at'),
               segments: const [
@@ -1488,22 +1488,26 @@ bool atHubBranch(WidgetRef ref, {bool listen = true}) {
 }
 
 class _Section extends StatelessWidget {
-  const _Section(this.text);
+  const _Section(this.text, {this.meaning});
 
   final String text;
+
+  /// See [Text.meaning].
+  final String? meaning;
+
+  static const _style = TextStyle(
+    fontWeight: FontWeight.w700,
+    fontSize: 12,
+    letterSpacing: 0.8,
+    color: AppColors.textSecondary,
+  );
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 18, bottom: 10),
-    child: Text(
-      text.toUpperCase(),
-      style: const TextStyle(
-        fontWeight: FontWeight.w700,
-        fontSize: 12,
-        letterSpacing: 0.8,
-        color: AppColors.textSecondary,
-      ),
-    ),
+    child: meaning == null
+        ? Text(text.toUpperCase(), style: _style)
+        : Text.meaning(text.toUpperCase(), meaning: meaning!, style: _style),
   );
 }
 

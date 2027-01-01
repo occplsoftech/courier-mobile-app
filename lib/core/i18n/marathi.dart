@@ -1567,6 +1567,13 @@ const marathi = <String, String>{
   '{n} h {} m': '{} तास {} मि',
   'The': '',
   // Booked at Customer: pickup to my hub, received by package scans.
+  'Booked at (where)': 'बुकिंग कुठे केली',
+  'Send again?': 'पुन्हा पाठवायचे?',
+  'Send again': 'पुन्हा पाठवा',
+  'The last answer was lost and none of these parcels could be checked. The receipt and its shortage ticket may already be recorded. Check the shortage tickets on the web first: sending again may raise a second ticket.': 'मागचे उत्तर मिळाले नाही आणि यातील एकही पार्सल तपासता आले नाही. ही पावती आणि तिचे कमतरतेचे तिकीट आधीच नोंदले गेले असू शकते. आधी वेबवर कमतरतेची तिकिटे तपासा: पुन्हा पाठवल्यास दुसरे तिकीट तयार होऊ शकते.',
+  'The connection dropped. The receipt and its shortage ticket may already be recorded, and the app cannot check it. Check the shortage tickets on the web before you confirm again.': 'कनेक्शन तुटले. ही पावती आणि तिचे कमतरतेचे तिकीट आधीच नोंदले गेले असू शकते, आणि ॲप ते तपासू शकत नाही. पुन्हा पुष्टी करण्यापूर्वी वेबवर कमतरतेची तिकिटे तपासा.',
+  '{w}: {n} of {n} packages scanned. Not received: it stays on the manifest.':
+      '{1}: {3} पैकी {2} पॅकेज स्कॅन झाली. प्राप्त झाले नाही: ते मॅनिफेस्टवरच राहते.',
   'Customer': 'ग्राहक',
   'At customer': 'ग्राहकाकडे',
   '{w}: {n} of {n} packages scanned.': '{1}: {3} पैकी {2} पॅकेज स्कॅन झाली.',

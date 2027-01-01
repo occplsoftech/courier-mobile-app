@@ -91,6 +91,10 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
   PickupReceipt? _pickupOf(SheetWithShipments data) =>
       data.sheet.pickupToHub ? _pickup ??= PickupReceipt(data.onTheWay) : null;
 
+  /// A pickup receipt with no parcel complete: the server receives none of them, so a lost answer cannot be checked
+  /// from the parcels' status.
+  bool _nothingToCheck(PickupReceipt? pickup) => pickup != null && pickup.complete == 0;
+
   /// What was received, as sent to the server.
   Set<String> _receivedOf(SheetWithShipments data) => _pickupOf(data)?.received.toSet() ?? _received;
 
@@ -160,6 +164,21 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
     setState(() => _submitting = true);
     try {
       if (await _showIfSaved(data) || !mounted) return;
+      if (_maybeSent != null && _nothingToCheck(pickup)) {
+        // Short parcels stay DISPATCHED whether the lost receipt was saved or not: nothing shows it was.
+        setState(() => _submitting = false);
+        final again = await confirmAction(
+          context,
+          title: 'Send again?',
+          message:
+              'The last answer was lost and none of these parcels could be checked. The receipt and its shortage '
+              'ticket may already be recorded. Check the shortage tickets on the web first: sending again may raise a '
+              'second ticket.',
+          confirmLabel: 'Send again',
+        );
+        if (!again || !mounted) return;
+        setState(() => _submitting = true);
+      }
       final result = await ref
           .read(drsRepositoryProvider)
           .inScan(
@@ -183,10 +202,13 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
         if (!mounted) return;
         showSubmitFailure(
           context,
-          const ApiException(
+          ApiException(
             ApiErrorKind.network,
-            'The connection dropped. The receipt may already be saved. '
-            'When you have signal, press Confirm again: the app checks before it sends anything.',
+            _nothingToCheck(pickup)
+                ? 'The connection dropped. The receipt and its shortage ticket may already be recorded, and the app '
+                      'cannot check it. Check the shortage tickets on the web before you confirm again.'
+                : 'The connection dropped. The receipt may already be saved. '
+                      'When you have signal, press Confirm again: the app checks before it sends anything.',
           ),
           title: 'Receipt not confirmed',
           scene: ResultScene.inScan,
@@ -231,7 +253,16 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
             ),
       body: switch (data) {
         AsyncData() when _result != null => ResponsiveBody(
-          child: _ResultView(result: _result!, ticketUnknown: _ticketUnknown),
+          child: _ResultView(
+            result: _result!,
+            ticketUnknown: _ticketUnknown,
+            short: [
+              for (final t in pickup?.tallies.values ?? const <PackageTally>[])
+                if (t.scanned.isNotEmpty && !t.complete)
+                  '${t.number}: ${t.scanned.length} of ${t.quantity} packages scanned. '
+                      'Not received: it stays on the manifest.',
+            ],
+          ),
         ),
         AsyncData(:final value) => HeaderBand(
           child: ResponsiveBody(
@@ -444,17 +475,25 @@ class _Progress extends StatelessWidget {
 }
 
 class _ResultView extends StatelessWidget {
-  const _ResultView({required this.result, required this.ticketUnknown});
+  const _ResultView({required this.result, required this.ticketUnknown, this.short = const []});
 
   final BulkResult result;
   final bool ticketUnknown;
+
+  /// Pickup parcels sent with only some packages scanned: the server leaves them on the manifest.
+  final List<String> short;
+
+  ResultKind get _kind {
+    final kind = ResultKind.ofCounts(ok: result.successCount, failed: result.failureCount);
+    return short.isNotEmpty && kind == ResultKind.success ? ResultKind.warning : kind;
+  }
 
   @override
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.all(20),
     children: [
       const SizedBox(height: 18),
-      ResultSceneView(ResultScene.inScan, ResultKind.ofCounts(ok: result.successCount, failed: result.failureCount)),
+      ResultSceneView(ResultScene.inScan, _kind),
       const SizedBox(height: 26),
       Text(
         '${result.successCount} received${result.failureCount > 0 ? ', ${result.failureCount} failed' : ''}',
@@ -485,6 +524,11 @@ class _ResultView extends StatelessWidget {
           leading: const Icon(Icons.error_outline, color: AppColors.danger),
           title: Text(o.reference),
           subtitle: Text(o.message ?? 'Failed'),
+        ),
+      for (final line in short)
+        ListTile(
+          leading: const Icon(Icons.report_problem_outlined, color: AppColors.warning),
+          title: Text(line),
         ),
       const SizedBox(height: 12),
       FilledButton(onPressed: () => context.pop(), child: const Text('Done')),

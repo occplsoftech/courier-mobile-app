@@ -479,7 +479,11 @@ class _QuickBookingPageState extends ConsumerState<QuickBookingPage> {
                 ),
                 if (atHubBranch(ref)) ...[
                   const SizedBox(height: 10),
-                  Text('Booked at', style: Theme.of(context).textTheme.labelLarge),
+                  Text.meaning(
+                    'Booked at',
+                    meaning: 'Booked at (where)',
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
                   const SizedBox(height: 6),
                   SegmentedButton<String>(
                     key: const ValueKey('booked-at'),
