@@ -104,6 +104,7 @@ lib/
     drs/           receive THCs (in-scan), DRS, delivery runs
     pod/           proof of delivery and delivery confirmation
     documents/     PDF labels, loading sheet, THC, DRS, POD; print and share
+    printer/       Bluetooth label printer (TSPL stickers)
 assets/fonts/  Roboto for PDFs (Apache 2.0, see Roboto_LICENSE.txt)
 ```
 
@@ -121,3 +122,10 @@ server are shown as they come, and printed papers, exports and the photo stamp s
 
 Labels printed by the web app and by this app carry a package id in the barcode and QR (`<AWB>-001`, `<AWB>-002`, ...).
 Every scan field accepts a package id, an AWB or a shipment number.
+
+## Label printing
+
+"Print labels" asks for the size: 4×6 inch, A4 (8 on a page), or a 75×75, 72×60 or 72×50 mm sticker. With more than one
+package, "Choose labels" prints only some of them. Stickers go to a paired Bluetooth label printer that understands TSPL
+(DCode 4B-2043PB, DC MP30); the printer is remembered on the phone. A browser cannot reach a Bluetooth printer, so there
+every size opens the system print screen. `LABELS_OUT=<folder> flutter test test/documents_test.dart` writes sample PDFs.

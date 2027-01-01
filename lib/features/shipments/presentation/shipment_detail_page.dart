@@ -58,11 +58,12 @@ class ShipmentDetailPage extends ConsumerWidget {
               onSelected: (doc) => doc == 'copy'
                   ? openShipmentCopy(context, ref, shipmentId, v.shipment.shipmentNumber)
                   : doc == 'label'
-                  ? openDocument(
+                  ? openLabels(
                       context,
-                      title: 'Labels ${v.shipment.number}',
-                      fileName: 'label-${v.shipment.number}.pdf',
-                      build: () => ref.read(documentServiceProvider).label(shipmentId),
+                      ref,
+                      shipmentId,
+                      v.shipment.number,
+                      packages: v.shipment.n('numberOfPackages')?.toInt() ?? 1,
                     )
                   : openDocument(
                       context,

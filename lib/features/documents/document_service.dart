@@ -62,6 +62,26 @@ class DocumentService {
     }
   }
 
+  /// The company's logo for labels; null when there is none or it cannot be read (the label then shows the name).
+  /// The user's token goes only to our own server, never to another host a logo is stored on.
+  Future<Uint8List?> _companyLogo() async {
+    final url = _ref.read(sessionProvider)?.companyLogo;
+    if (url == null || url.isEmpty) return null;
+    if (url.startsWith('/')) return _bytes(url);
+    try {
+      final data = url.startsWith('data:') ? UriData.parse(url).contentAsBytes() : null;
+      if (data != null) return data;
+      final res = await _ref
+          .read(bareDioProvider)
+          .get<List<int>>(url, options: Options(responseType: ResponseType.bytes));
+      return res.data == null ? null : Uint8List.fromList(res.data!);
+    } on DioException {
+      return null;
+    } on FormatException {
+      return null;
+    }
+  }
+
   Future<Map<String, Branch>> _branches() =>
       _ref.read(branchNamesProvider.future).catchError((_) => <String, Branch>{});
 
@@ -102,11 +122,19 @@ class DocumentService {
     ],
   );
 
-  Future<Uint8List> label(String shipmentId) async {
-    final s = await _ref.read(shipmentRepositoryProvider).byId(shipmentId);
-    final branches = await _branches();
-    final modes = await _paymentModes();
-    final services = await _ref.read(serviceTypesProvider.future).catchError((_) => <Option>[]);
+  /// Labels for every package, or just the package numbers in [only].
+  Future<Uint8List> label(String shipmentId, {LabelSize size = LabelSize.inch4x6, List<int>? only}) async {
+    final results = await Future.wait<Object?>([
+      _ref.read(shipmentRepositoryProvider).byId(shipmentId),
+      _branches(),
+      _paymentModes(),
+      _ref.read(serviceTypesProvider.future).catchError((_) => <Option>[]),
+      _companyLogo(),
+    ]);
+    final s = results[0]! as ShipmentDetail;
+    final branches = results[1]! as Map<String, Branch>;
+    final modes = results[2]! as List<Option>;
+    final services = results[3]! as List<Option>;
     return buildLabels(
       LabelData(
         companyName: _ref.read(sessionProvider)?.companyName ?? 'Courier',
@@ -124,8 +152,11 @@ class DocumentService {
         weight: s.n('chargeableWeight'),
         paymentMode: modes.where((m) => m.id == s.paymentModeId).firstOrNull?.name,
         serviceType: services.where((m) => m.id == s.serviceTypeId).firstOrNull?.name,
+        logo: results[4] as Uint8List?,
       ),
       await _pdfTheme(),
+      size: size,
+      only: only,
     );
   }
 

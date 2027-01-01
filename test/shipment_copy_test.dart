@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:branch_ops/router.dart';
 
+import 'package:branch_ops/core/platform.dart';
+import 'package:branch_ops/features/documents/document_page.dart';
 import 'package:branch_ops/features/documents/pdf_documents.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -84,4 +86,36 @@ void main() {
     expect(find.text('Shipment copy'), findsOneWidget);
     expect(find.text('Print labels'), findsOneWidget);
   });
+
+  for (final browser in [false, true]) {
+    testWidgets('Print labels: ${browser ? 'browser' : 'phone'} asks the size, then offers to choose labels', (
+      t,
+    ) async {
+      final c = await pumpSignedInApp(t, overrides: [runsInBrowserProvider.overrideWithValue(browser)], (r) async {
+        final shipment = {
+          'id': 'shp-1',
+          'shipmentNumber': 'DKT-9001',
+          'trackingNumber': 'AWB123',
+          'status': 'BOOKED',
+          'numberOfPackages': 3,
+        };
+        return (status: 200, body: ok(r.path == '/api/v1/shipments/track/AWB123' ? shipment : null));
+      });
+      unawaited(c.read(routerProvider).push('/track?awb=AWB123'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Print labels'));
+      await t.pumpAndSettle();
+      for (final size in LabelSize.values) {
+        expect(find.text(size.title), findsOneWidget);
+      }
+      expect(find.text('Sticker, Bluetooth label printer'), browser ? findsNothing : findsNWidgets(3));
+      await t.tap(find.text('72 × 60 mm'));
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
+      final page = t.widget<DocumentPage>(find.byType(DocumentPage));
+      expect((page.labels, page.packages, page.bluetooth), (LabelSize.thermal72x60, 3, !browser));
+      expect(find.text('All 3 labels'), findsOneWidget);
+      expect(find.text('Choose labels'), findsOneWidget);
+    });
+  }
 }

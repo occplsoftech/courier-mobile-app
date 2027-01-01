@@ -42,6 +42,12 @@ class MemoryStore extends SecureStore {
       code == null ? values.remove('company') : values['company'] = code;
 
   @override
+  Future<String?> readValue(String key) async => values['v:$key'];
+
+  @override
+  Future<void> writeValue(String key, String value) async => values['v:$key'] = value;
+
+  @override
   Future<String> deviceId() async => 'test-device';
 }
 

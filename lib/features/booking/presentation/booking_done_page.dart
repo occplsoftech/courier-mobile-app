@@ -10,7 +10,6 @@ import '../../../core/widgets/state_views.dart';
 import '../../masters/data/masters.dart';
 import '../../shipments/data/shipment_repository.dart';
 import '../../documents/document_page.dart';
-import '../../documents/document_service.dart';
 import '../../../core/widgets/ui.dart';
 
 /// After booking: the server's AWB and its final charges.
@@ -111,11 +110,12 @@ class BookingDonePage extends ConsumerWidget {
                       'Print labels',
                       Icons.print_outlined,
                       AppColors.purple,
-                      () => openDocument(
+                      () => openLabels(
                         context,
-                        title: 'Labels ${value.shipment.number}',
-                        fileName: 'label-${value.shipment.number}.pdf',
-                        build: () => ref.read(documentServiceProvider).label(shipmentId),
+                        ref,
+                        shipmentId,
+                        value.shipment.number,
+                        packages: value.shipment.n('numberOfPackages')?.toInt() ?? 1,
                       ),
                     ),
                     _Action(

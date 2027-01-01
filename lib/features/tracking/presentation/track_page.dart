@@ -8,7 +8,6 @@ import '../../../core/widgets/scanner_page.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../documents/document_page.dart';
-import '../../documents/document_service.dart';
 import '../../shipments/data/shipment_repository.dart';
 import '../../shipments/presentation/shipment_detail_page.dart';
 import '../../../core/widgets/ui.dart';
@@ -158,12 +157,8 @@ class _PrintBar extends ConsumerWidget {
           const SizedBox(width: 10),
           Expanded(
             child: OutlinedButton.icon(
-              onPressed: () => openDocument(
-                context,
-                title: 'Labels ${s.number}',
-                fileName: 'label-${s.number}.pdf',
-                build: () => ref.read(documentServiceProvider).label(s.id),
-              ),
+              onPressed: () =>
+                  openLabels(context, ref, s.id, s.number, packages: s.n('numberOfPackages')?.toInt() ?? 1),
               icon: const Icon(Icons.print_outlined, size: 18),
               label: const Text('Print labels'),
             ),
