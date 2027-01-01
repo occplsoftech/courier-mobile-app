@@ -14,7 +14,9 @@ import '../../loading_sheet/data/loading_sheet_repository.dart';
 import '../../loading_sheet/presentation/loading_sheet_detail_page.dart';
 import '../../masters/data/masters.dart';
 import '../../shipments/data/shipment_models.dart';
+import '../../quick_scan/data/package_tally.dart';
 import '../data/drs_repository.dart';
+import '../data/pickup_receipt.dart';
 import '../../../core/scan_code.dart';
 import '../../../core/widgets/ui.dart';
 
@@ -36,6 +38,9 @@ extension on SheetWithShipments {
 
 class _ReceivePageState extends ConsumerState<ReceivePage> {
   final _received = <String>{};
+
+  /// Package scans of a "Pickup to my hub" sheet, which is received by scan only: see [_pickupOf].
+  PickupReceipt? _pickup;
   final _scan = TextEditingController();
   final _remarks = TextEditingController();
   bool _submitting = false;
@@ -82,10 +87,34 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
     super.dispose();
   }
 
+  /// The package tally of a pickup sheet; null for any other sheet.
+  PickupReceipt? _pickupOf(SheetWithShipments data) =>
+      data.sheet.pickupToHub ? _pickup ??= PickupReceipt(data.onTheWay) : null;
+
+  /// What was received, as sent to the server.
+  Set<String> _receivedOf(SheetWithShipments data) => _pickupOf(data)?.received.toSet() ?? _received;
+
   void _mark(String raw, SheetWithShipments data) {
     final awb = raw.trim();
     _scan.clear();
     if (awb.isEmpty) return;
+    if (_pickupOf(data) case final pickup?) {
+      final (:ack, :tally) = pickup.scan(awb);
+      if (ack == ScanAck.added) {
+        setState(() {});
+        showSuccess(context, '${tally!.number}: ${tally.scanned.length} of ${tally.quantity} packages scanned.');
+        return;
+      }
+      if (ack != ScanAck.wrongShipment) {
+        final message = switch (ack) {
+          ScanAck.duplicate => 'This package is already scanned.',
+          ScanAck.needsPackage => 'That is the shipment code. Scan the label on each package.',
+          _ => '${tally!.number} has only ${tally.quantity} package(s).',
+        };
+        showFailure(context, ApiException(ApiErrorKind.validation, message));
+        return;
+      }
+    }
     final s = data.shipments
         .where((x) => matchesScan(trackingNumber: x.trackingNumber, shipmentNumber: x.shipmentNumber, raw: awb))
         .firstOrNull;
@@ -100,18 +129,29 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
       );
       return;
     }
+    if (data.sheet.pickupToHub) {
+      showFailure(context, ApiException(ApiErrorKind.validation, '$awb is not a package label of ${s.number}.'));
+      return;
+    }
     setState(() => _received.add(s.trackingNumber));
     showSuccess(context, '${s.number} received.');
   }
 
   Future<void> _confirm(SheetWithShipments data) async {
-    if (_received.isEmpty || _submitting) return;
-    final missing = data.onTheWay.map((s) => s.trackingNumber).where((t) => !_received.contains(t)).toList();
+    final pickup = _pickupOf(data);
+    final received = _receivedOf(data);
+    if (received.isEmpty || _submitting) return;
+    final missing = data.onTheWay.map((s) => s.trackingNumber).where((t) => !received.contains(t)).toList();
+    final short = pickup == null ? 0 : received.length - pickup.complete;
     final ok = await confirmAction(
       context,
       title: 'Confirm receipt?',
       message: [
-        '${_received.length} of ${data.onTheWay.length} shipments received.',
+        if (pickup == null)
+          '${received.length} of ${data.onTheWay.length} shipments received.'
+        else
+          '${pickup.scannedCount} of ${pickup.totalPackages} packages scanned.',
+        if (short > 0) '$short shipment(s) short of packages stay on the manifest and go on the shortage ticket.',
         if (missing.isNotEmpty) '${missing.length} will be reported missing and a shortage ticket raised.',
       ].join('\n\n'),
       confirmLabel: 'Confirm',
@@ -124,15 +164,16 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
           .read(drsRepositoryProvider)
           .inScan(
             branchId: ref.read(sessionProvider)!.operatingBranchId!,
-            received: _received.toList(),
+            received: received.toList(),
             manifestNumber: data.sheet.number,
             missing: missing,
             remarks: _remarks.text,
+            scannedPackages: pickup?.scannedPackages,
           );
       if (mounted) setState(() => _result = result);
     } on ApiException catch (e) {
       if (!mounted) return;
-      if (e.outcomeUnknown) _maybeSent = (received: {..._received}, missing: missing.isNotEmpty);
+      if (e.outcomeUnknown) _maybeSent = (received: {...received}, missing: missing.isNotEmpty);
       if (_maybeSent != null) {
         try {
           if (await _showIfSaved(data)) return;
@@ -163,9 +204,11 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
     final data = ref.watch(loadingSheetDetailProvider(widget.manifestId));
     final branches = ref.watch(branchNamesProvider).value ?? const <String, Branch>{};
     final pending = data.value?.onTheWay ?? const <ShipmentSummary>[];
-    final toArrive = pending.where((s) => !_received.contains(s.trackingNumber)).toList();
-    final arrived = pending.where((s) => _received.contains(s.trackingNumber)).toList();
-    final from = branches[data.value?.sheet.bookingBranchId]?.label;
+    final pickup = data.value == null ? null : _pickupOf(data.value!);
+    final received = data.value == null ? _received : _receivedOf(data.value!);
+    final toArrive = pending.where((s) => !received.contains(s.trackingNumber)).toList();
+    final arrived = pending.where((s) => received.contains(s.trackingNumber)).toList();
+    final from = data.value?.sheet.fromLabel(branches);
     return Scaffold(
       appBar: AppBar(
         flexibleSpace: const AppBarGradient(),
@@ -175,14 +218,15 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
           ? null
           : BottomAction(
               child: FilledButton(
-                onPressed: _received.isEmpty || _submitting ? null : () => _confirm(data.requireValue),
+                onPressed: received.isEmpty || _submitting ? null : () => _confirm(data.requireValue),
                 child: _submitting
                     ? const ButtonSpinner()
-                    : Text(
-                        _received.isEmpty
-                            ? 'Scan a parcel to start'
-                            : 'Confirm ${Fmt.count(_received.length, 'parcel')}',
-                      ),
+                    : Text(switch (pickup) {
+                        null when received.isEmpty => 'Scan a parcel to start',
+                        null => 'Confirm ${Fmt.count(received.length, 'parcel')}',
+                        _ when received.isEmpty => 'Scan a package to start',
+                        final p => 'Confirm ${Fmt.count(p.scannedCount, 'package')}',
+                      }),
               ),
             ),
       body: switch (data) {
@@ -213,12 +257,37 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
                     ),
                   )
                 else ...[
-                  _Progress(done: arrived.length, total: pending.length),
+                  if (pickup != null)
+                    _Progress(done: pickup.scannedCount, total: pickup.totalPackages, unit: 'package')
+                  else
+                    _Progress(done: arrived.length, total: pending.length),
                   const SizedBox(height: 14),
                   JobButton.scan(
-                    label: 'Scan parcel',
+                    label: pickup == null ? 'Scan parcel' : 'Scan packages',
                     icon: Icons.qr_code_scanner,
                     onPressed: () async {
+                      if (pickup != null) {
+                        await ScannerPage.scanMany(
+                          context,
+                          title: 'Scan packages',
+                          onCode: (v) {
+                            final ack = pickup.scan(v).ack;
+                            if (mounted) setState(() {});
+                            return ScanFeedback(
+                              switch (ack) {
+                                ScanAck.added => '${pickup.scannedCount} of ${pickup.totalPackages} packages scanned',
+                                ScanAck.duplicate => 'This package is already scanned',
+                                ScanAck.needsPackage => 'That is the shipment code. Scan the label on each package.',
+                                ScanAck.outOfRange => 'No such package on this shipment',
+                                ScanAck.wrongShipment => 'Not a package on this manifest',
+                              },
+                              ok: ack == ScanAck.added,
+                              finished: pickup.scannedCount == pickup.totalPackages,
+                            );
+                          },
+                        );
+                        return;
+                      }
                       final v = await ScannerPage.scan(context);
                       if (v != null && mounted) _mark(v, value);
                     },
@@ -228,13 +297,16 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
                     controller: _scan,
                     textCapitalization: TextCapitalization.characters,
                     onSubmitted: (v) => _mark(v, value),
-                    decoration: const InputDecoration(
-                      hintText: 'Or type the shipment no.',
+                    decoration: InputDecoration(
+                      hintText: pickup == null ? 'Or type the shipment no.' : 'Or type the package no.',
                       fillColor: AppColors.surface,
                       prefixIcon: Icon(Icons.keyboard_outlined),
                     ),
                   ),
-                  if (toArrive.isNotEmpty) ...[
+                  if (pickup != null) ...[
+                    const GroupHeading('Scan every package label'),
+                    for (final s in pending) _packageTile(s, pickup.tallies[s.trackingNumber]!),
+                  ] else if (toArrive.isNotEmpty) ...[
                     GroupHeading(
                       'Still to arrive',
                       trailing: TextButton(
@@ -244,7 +316,7 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
                     ),
                     for (final s in toArrive) _tile(s, received: false),
                   ],
-                  if (arrived.isNotEmpty) ...[
+                  if (pickup == null && arrived.isNotEmpty) ...[
                     GroupHeading(
                       'Arrived',
                       trailing: TextButton(onPressed: () => setState(_received.clear), child: const Text('Clear all')),
@@ -275,6 +347,23 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
     );
   }
 
+  /// A pickup parcel: how many of its packages are scanned. Never ticked by hand.
+  Widget _packageTile(ShipmentSummary s, PackageTally t) => Card(
+    margin: const EdgeInsets.only(bottom: 10),
+    child: ListTile(
+      leading: Icon(
+        t.complete ? Icons.check_circle : Icons.inventory_2_outlined,
+        color: t.complete ? AppColors.success : AppColors.orange,
+      ),
+      title: Text(s.number),
+      subtitle: Text([s.receiverName, s.toCity].nonNulls.join(' · ')),
+      trailing: Text(
+        '${t.scanned.length}/${t.quantity}',
+        style: TextStyle(fontWeight: FontWeight.w800, color: t.complete ? AppColors.success : AppColors.textSecondary),
+      ),
+    ),
+  );
+
   Widget _tile(ShipmentSummary s, {required bool received}) => PickTile(
     selected: received,
     onChanged: (v) => setState(() => v ? _received.add(s.trackingNumber) : _received.remove(s.trackingNumber)),
@@ -290,10 +379,13 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
 
 /// Ring with how many have arrived, and how many are left in words.
 class _Progress extends StatelessWidget {
-  const _Progress({required this.done, required this.total});
+  const _Progress({required this.done, required this.total, this.unit = 'parcel'});
 
   final int done;
   final int total;
+
+  /// What is counted: parcel, or package on a pickup sheet.
+  final String unit;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -330,12 +422,16 @@ class _Progress extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  done == total ? 'All arrived' : '${Fmt.count(total - done, 'parcel')} left',
+                  done == total ? 'All arrived' : '${Fmt.count(total - done, unit)} left',
                   style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  done == total ? 'Confirm to finish' : 'Scan each one as it arrives',
+                  done == total
+                      ? 'Confirm to finish'
+                      : unit == 'package'
+                      ? 'Scan the label on each package'
+                      : 'Scan each one as it arrives',
                   style: const TextStyle(color: AppColors.textSecondary),
                 ),
               ],

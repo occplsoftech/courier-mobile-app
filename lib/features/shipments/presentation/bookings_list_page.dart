@@ -228,6 +228,7 @@ class ShipmentTile extends StatelessWidget {
                 spacing: 14,
                 runSpacing: 4,
                 children: [
+                  if (s.awaitingPickup) const StatusBadge('OUT_FOR_PICKUP', label: 'At customer'),
                   if (s.receiverName != null) _Fact(Icons.person_outline, s.receiverName!),
                   if (s.packages != null) _Fact(Icons.inventory_2_outlined, '${s.packages} pkg'),
                   if (s.chargeableWeight != null) _Fact(Icons.scale_outlined, Fmt.kg(s.chargeableWeight)),

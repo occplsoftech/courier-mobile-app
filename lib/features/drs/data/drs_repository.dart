@@ -211,11 +211,17 @@ class IncomingSheet {
     required this.fromBranchId,
     this.dispatchedAt,
     this.shipmentCount = 0,
+    this.pickupToHub = false,
+    this.pickupFromName,
   });
 
   final String id;
   final String number;
   final String fromBranchId;
+
+  /// A "Pickup to my hub" sheet: its From is the customers ([pickupFromName]), received by package scans only.
+  final bool pickupToHub;
+  final String? pickupFromName;
   final DateTime? dispatchedAt;
   final int shipmentCount;
 
@@ -225,6 +231,8 @@ class IncomingSheet {
     fromBranchId: j['bookingBranchId'] as String? ?? '',
     dispatchedAt: jTime(j['dispatchedAt']),
     shipmentCount: jInt(j['shipmentCount']) ?? 0,
+    pickupToHub: j['pickupToHub'] == true,
+    pickupFromName: jStr(j['pickupFromName']),
   );
 }
 
@@ -270,6 +278,7 @@ class DrsRepository {
     String? manifestNumber,
     List<String> missing = const [],
     String? remarks,
+    List<String>? scannedPackages,
   }) => _api.post(
     '/api/v1/shipment-movement/in-scan',
     body: {
@@ -278,6 +287,9 @@ class DrsRepository {
       'manifestNumber': manifestNumber,
       'missingTrackingNumbers': missing,
       if (remarks != null && remarks.trim().isNotEmpty) 'remarks': remarks.trim(),
+      // Package labels (`<AWB>-NNN`): a shipment is then received only when all its packages are in. A parcel picked
+      // up from the customer is refused without them.
+      'scannedPackages': ?scannedPackages,
     },
     parse: (d) => BulkResult.fromJson(jMap(d)),
   );

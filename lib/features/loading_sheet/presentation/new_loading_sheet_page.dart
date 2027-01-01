@@ -1,4 +1,5 @@
 import 'package:branch_ops/core/i18n/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -14,6 +15,7 @@ import '../../auth/application/auth_controller.dart';
 import '../../masters/data/masters.dart';
 import '../../shipments/data/shipment_models.dart';
 import '../../shipments/data/shipment_repository.dart';
+import '../../thc/data/thc_repository.dart';
 import '../data/loading_sheet_repository.dart';
 import '../../../core/scan_code.dart';
 import '../../../core/widgets/ui.dart';
@@ -34,6 +36,11 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
   final _destination = TextEditingController();
   final _destinationFocus = FocusNode();
 
+  // Pickup to my hub only: optional vehicle and driver.
+  String? _vehicleId;
+  final _driverName = TextEditingController();
+  final _driverMobile = TextEditingController();
+
   List<ShipmentSummary> _eligible = const [];
 
   /// All loadable shipments at this branch (next-stop mode only), to offer destinations.
@@ -51,6 +58,8 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     _remarks.dispose();
     _destination.dispose();
     _destinationFocus.dispose();
+    _driverName.dispose();
+    _driverMobile.dispose();
     super.dispose();
   }
 
@@ -81,6 +90,8 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
       _error = null;
     });
     if (mode == LoadingMode.nextStop) await _loadRouted();
+    // A pickup sheet always goes to this hub.
+    if (mode == LoadingMode.pickup) await _setDestination(_branchId);
   }
 
   Future<void> _loadRouted() async {
@@ -172,28 +183,48 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     if (dest == null || _selected.isEmpty || _submitting) return;
     final branches = ref.read(branchNamesProvider).value ?? const {};
     final picked = _eligible.where((s) => _selected.contains(s.id)).toList();
+    final pickup = _mode == LoadingMode.pickup;
     final ok = await confirmAction(
       context,
       title: 'Create manifest?',
-      message:
-          '${picked.length} shipments to ${branches[dest]?.label ?? 'the selected branch'}.\n'
-          'They will be reserved for this sheet.',
+      message: pickup
+          ? '${picked.length} shipments from the customer to ${branches[dest]?.label ?? 'your hub'}.\n'
+                'The manifest is dispatched at once. Receive it at Manifest Receive.'
+          : '${picked.length} shipments to ${branches[dest]?.label ?? 'the selected branch'}.\n'
+                'They will be reserved for this sheet.',
       confirmLabel: 'Create',
     );
     if (!ok || !mounted) return;
     setState(() => _submitting = true);
     try {
-      final sheet = await ref
-          .read(loadingSheetRepositoryProvider)
-          .create(
-            branchId: _branchId,
-            destinationId: dest,
-            toHub: _mode == LoadingMode.branch && (branches[dest]?.isHub ?? false),
-            shipmentIds: picked.map((s) => s.id).toList(),
-            remarks: _remarks.text,
-          );
+      final repo = ref.read(loadingSheetRepositoryProvider);
+      final ids = picked.map((s) => s.id).toList();
+      final sheet = pickup
+          ? await repo.createPickup(
+              hubId: _branchId,
+              shipmentIds: ids,
+              vehicleId: _vehicleId,
+              driverName: _driverName.text,
+              driverMobile: _driverMobile.text,
+              remarks: _remarks.text,
+            )
+          : await repo.create(
+              branchId: _branchId,
+              destinationId: dest,
+              toHub: _mode == LoadingMode.branch && (branches[dest]?.isHub ?? false),
+              shipmentIds: ids,
+              remarks: _remarks.text,
+            );
       if (!mounted) return;
-      showSubmitSuccess(context, '${sheet.number} is ready.', title: 'Manifest created');
+      if (pickup) {
+        showSubmitSuccess(
+          context,
+          'Pickup manifest ${sheet.number} created and dispatched. Receive it at Manifest Receive.',
+          title: 'Manifest created',
+        );
+      } else {
+        showSubmitSuccess(context, '${sheet.number} is ready.', title: 'Manifest created');
+      }
       context.pushReplacement('/loading-sheets/${sheet.id}');
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -226,6 +257,41 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
     }
   }
 
+  /// Vehicle and driver of a pickup sheet: all optional.
+  Widget _pickupVehicle() {
+    final vehicles = ref.watch(vehiclesProvider).value ?? const <Vehicle>[];
+    return SectionCard(
+      title: 'Vehicle and driver (optional)',
+      icon: Icons.local_shipping_outlined,
+      color: AppColors.indigo,
+      children: [
+        DropdownButtonFormField<String?>(
+          initialValue: _vehicleId,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Vehicle (optional)'),
+          items: [
+            const DropdownMenuItem<String?>(child: Text('No vehicle')),
+            for (final v in vehicles) DropdownMenuItem<String?>(value: v.id, child: Text(v.number)),
+          ],
+          onChanged: (v) => setState(() => _vehicleId = v),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _driverName,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(labelText: 'Driver name (optional)'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _driverMobile,
+          keyboardType: TextInputType.phone,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
+          decoration: const InputDecoration(labelText: 'Driver mobile (optional)'),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final branches = ref.watch(branchNamesProvider);
@@ -242,6 +308,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
           if ((s.nextLocationId ?? s.deliveryBranchId) case final id? when id != _branchId)
             id: map[id] ?? Branch(id: id, code: '', name: id),
       }.values.toList(),
+      LoadingMode.pickup => <Branch>[],
     }..sort((a, b) => a.label.compareTo(b.label));
 
     return Scaffold(
@@ -261,16 +328,25 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                       children: [
                         if (atHub) ...[
                           SegmentedButton<LoadingMode>(
+                            showSelectedIcon: false,
                             segments: const [
                               ButtonSegment(value: LoadingMode.branch, label: Text('To branch')),
                               ButtonSegment(value: LoadingMode.nextStop, label: Text('Next stop')),
+                              ButtonSegment(value: LoadingMode.pickup, label: Text('Pickup to my hub')),
                             ],
                             selected: {_mode},
                             onSelectionChanged: (s) => _setMode(s.first),
                           ),
                           const SizedBox(height: 14),
                         ],
-                        if (branches.hasError)
+                        if (_mode == LoadingMode.pickup)
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const IconBadge(Icons.warehouse_outlined, color: AppColors.teal),
+                            title: Text('To ${map[_branchId]?.label ?? 'your hub'} (your hub)'),
+                            subtitle: const Text('Parcels booked at the customer, still to be picked up.'),
+                          )
+                        else if (branches.hasError)
                           ErrorView(error: branches.error!, onRetry: () => ref.invalidate(branchDirectoryProvider))
                         else
                           SuggestField<Branch>(
@@ -378,6 +454,7 @@ class _NewLoadingSheetPageState extends ConsumerState<NewLoadingSheetPage> {
                             ),
                           ],
                         ),
+                    if (_mode == LoadingMode.pickup && _eligible.isNotEmpty) _pickupVehicle(),
                     if (_destinationId != null && _eligible.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       TextField(

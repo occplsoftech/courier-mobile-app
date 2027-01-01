@@ -4,6 +4,9 @@ import 'package:branch_ops/features/loading_sheet/presentation/loading_sheet_det
 import 'package:branch_ops/core/format.dart';
 import 'package:branch_ops/core/network/api_client.dart';
 import 'package:branch_ops/features/drs/data/drs_repository.dart';
+import 'package:branch_ops/features/drs/data/pickup_receipt.dart';
+import 'package:branch_ops/features/quick_scan/data/package_tally.dart';
+import 'package:branch_ops/features/shipments/data/shipment_models.dart';
 import 'package:branch_ops/features/drs/presentation/delivery_page.dart';
 import 'package:branch_ops/features/drs/presentation/drs_widgets.dart';
 import 'package:branch_ops/features/masters/data/masters.dart';
@@ -94,6 +97,13 @@ void main() {
       expect(paged.requests.map((r) => r.queryParameters['page']), [0, 1]);
     });
 
+    test('in-scan sends package scans only when given', () async {
+      await repo.inScan(branchId: 'hub', received: ['AWB1'], manifestNumber: 'LS-9');
+      expect((adapter.requests.last.data as Map).containsKey('scannedPackages'), isFalse);
+      await repo.inScan(branchId: 'hub', received: ['AWB1'], scannedPackages: ['AWB1-001', 'AWB1-002']);
+      expect((adapter.requests.last.data as Map)['scannedPackages'], ['AWB1-001', 'AWB1-002']);
+    });
+
     test('hub direct lists unrouted shipments at the hub', () async {
       await repo.readyForDelivery('hub', DrsSource.hubDirect);
       final q = adapter.requests.single.queryParameters;
@@ -156,6 +166,129 @@ void main() {
     expect(body['missingTrackingNumbers'], ['AWB2']);
     expect(body['manifestNumber'], 'THC-1');
     expect(find.textContaining('TKT-9'), findsOneWidget);
+  });
+
+  group('pickup receipt', () {
+    ShipmentSummary s(String awb, int pkg) =>
+        ShipmentSummary(id: awb, shipmentNumber: 'N-$awb', trackingNumber: awb, status: 'DISPATCHED', packages: pkg);
+
+    test('counts package labels per shipment; shipment codes never tick a parcel of many', () {
+      final r = PickupReceipt([s('AWB1', 2), s('AWB2', 1), s('AWB3', 1)]);
+      expect(r.scan('AWB1').ack, ScanAck.needsPackage);
+      expect(r.scan('AWB1-001').ack, ScanAck.added);
+      expect(r.scan('AWB1-001').ack, ScanAck.duplicate);
+      expect(r.scan('AWB2').ack, ScanAck.added, reason: 'one package: its code is its label');
+      expect(r.scan('XYZ-001').ack, ScanAck.wrongShipment);
+      expect(r.received, ['AWB1', 'AWB2']);
+      expect(r.missing, ['AWB3']);
+      expect(r.scannedPackages, ['AWB1-001', 'AWB2-001']);
+      expect(r.complete, 1);
+      r.scan('AWB1-002');
+      expect(r.complete, 2);
+      expect(r.scannedCount, 3);
+      expect(r.totalPackages, 4);
+    });
+  });
+
+  testWidgets('receive a pickup manifest: From the customers, package scans only, no ticks', (tester) async {
+    RequestOptions? inScan;
+    final container = await pumpSignedInApp(tester, permissions: _perms, (r) async {
+      return switch (r.path) {
+        '/api/v1/manifests/m1' => (
+          status: 200,
+          body: ok({
+            'id': 'm1',
+            'manifestNumber': 'LS-9',
+            'status': 'DISPATCHED',
+            'bookingBranchId': 'branch-1',
+            'deliveryBranchId': 'branch-1',
+            'pickupToHub': true,
+            'pickupFromName': 'Asha Traders',
+          }),
+        ),
+        '/api/v1/manifests/m1/shipments' => (
+          status: 200,
+          body: ok([
+            {
+              'id': 's1',
+              'shipmentNumber': 'B1',
+              'trackingNumber': 'AWB1',
+              'status': 'DISPATCHED',
+              'numberOfPackages': 2,
+            },
+            {
+              'id': 's2',
+              'shipmentNumber': 'B2',
+              'trackingNumber': 'AWB2',
+              'status': 'DISPATCHED',
+              'numberOfPackages': 1,
+            },
+            {
+              'id': 's3',
+              'shipmentNumber': 'B3',
+              'trackingNumber': 'AWB3',
+              'status': 'DISPATCHED',
+              'numberOfPackages': 1,
+            },
+          ]),
+        ),
+        '/api/v1/shipment-movement/in-scan' => () {
+          inScan = r;
+          return (
+            status: 200,
+            body: ok({
+              'results': [
+                {'reference': 'AWB1', 'success': true},
+                {'reference': 'AWB2', 'success': true},
+              ],
+              'successCount': 2,
+              'failureCount': 0,
+              'shortageTicketNumber': 'TKT-3',
+            }),
+          );
+        }(),
+        _ => (status: 200, body: ok(null)),
+      };
+    });
+    unawaited(container.read(routerProvider).push('/receive/m1'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('From Asha Traders'), findsOneWidget);
+    expect(find.text('All arrived'), findsNothing, reason: 'pickup parcels cannot be ticked');
+    await tester.tap(find.text('B3'));
+    await tester.pumpAndSettle();
+    expect(find.text('Scan a package to start'), findsOneWidget, reason: 'a tap receives nothing');
+
+    Future<void> type(String v) async {
+      await tester.enterText(find.widgetWithText(TextField, 'Or type the package no.'), v);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+
+    await type('AWB1');
+    expect(find.text('That is the shipment code. Scan the label on each package.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await type('AWB1-001');
+    await type('AWB1-002');
+    await type('AWB2-001');
+    expect(find.text('2/4'), findsNothing);
+    expect(find.text('3/4'), findsOneWidget, reason: 'packages scanned of all packages');
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm 3 packages'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1 will be reported missing'), findsOneWidget);
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+
+    final body = inScan!.data as Map<String, dynamic>;
+    expect(body['trackingNumbers'], ['AWB1', 'AWB2']);
+    expect(body['scannedPackages'], ['AWB1-001', 'AWB1-002', 'AWB2-001']);
+    expect(body['missingTrackingNumbers'], ['AWB3']);
+    expect(body['manifestNumber'], 'LS-9');
+    expect(find.textContaining('TKT-3'), findsOneWidget);
   });
 
   testWidgets('receive: a parcel received earlier is not asked for again nor reported missing', (tester) async {
@@ -450,6 +583,29 @@ void main() {
       expect(inScans(calls), isEmpty);
       expect(find.text('B9 added (local delivery).'), findsOneWidget);
       expect(find.text('Generate DRS (1)'), findsOneWidget);
+    });
+
+    testWidgets('booked at the customer: not added, brought in on a pickup sheet first', (tester) async {
+      final calls = await pumpScan(tester, 'BOOKED', extra: {'bookingBranchId': 'branch-1', 'bookedAt': 'CUSTOMER'});
+      expect(inScans(calls), isEmpty);
+      expect(
+        find.text('B9 is still at the customer. Bring it in on a Pickup to my hub manifest and receive it first.'),
+        findsOneWidget,
+      );
+      expect(find.text('Generate DRS (1)'), findsNothing);
+    });
+
+    testWidgets('picked up and on its way: received by package scans, not by the shipment no.', (tester) async {
+      final calls = await pumpScan(
+        tester,
+        'DISPATCHED',
+        extra: {'bookingBranchId': 'branch-1', 'bookedAt': 'CUSTOMER'},
+      );
+      expect(inScans(calls), isEmpty);
+      expect(
+        find.text('B9 is picked up from the customer. Receive it at Manifest Receive by scanning every package label.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('booked at another branch: still says it is not dispatched', (tester) async {
