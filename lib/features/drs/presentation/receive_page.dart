@@ -48,7 +48,10 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
 
   /// What was sent when the answer got lost. The server may have saved it, and sending it again would raise a second
   /// shortage ticket, so the next try looks first.
-  ({Set<String> received, bool missing})? _maybeSent;
+  ///
+  /// [unverifiable]: a lost pickup receipt that had no complete parcel. The server receives none of them, so no
+  /// status shows whether it was saved; kept from what was actually sent, whatever is scanned after.
+  ({Set<String> received, bool missing, bool unverifiable})? _maybeSent;
 
   /// True when [_result] was read back from the shipments, so a shortage ticket has no number here.
   bool _ticketUnknown = false;
@@ -63,7 +66,12 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
     };
     final before = data.shipments.where((s) => sent.received.contains(s.trackingNumber));
     if (!before.any((s) => now[s.trackingNumber] != null && now[s.trackingNumber] != s.status)) return false;
-    final notSaved = before.where((s) => now[s.trackingNumber] == 'DISPATCHED').toList();
+    // A pickup parcel still short of packages is listed as short in the result, not twice.
+    final short = _shortNow(_pickupOf(data));
+    final notSaved = before
+        .where((s) => now[s.trackingNumber] == 'DISPATCHED' && !short.contains(s.trackingNumber))
+        .toList();
+    final savedCount = before.where((s) => now[s.trackingNumber] != 'DISPATCHED').length;
     if (mounted) {
       setState(() {
         _ticketUnknown = sent.missing;
@@ -72,7 +80,7 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
             for (final s in notSaved)
               MovementOutcome(reference: s.number, success: false, message: 'Not received. Scan it again.'),
           ],
-          successCount: before.length - notSaved.length,
+          successCount: savedCount,
           failureCount: notSaved.length,
         );
       });
@@ -94,6 +102,12 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
   /// A pickup receipt with no parcel complete: the server receives none of them, so a lost answer cannot be checked
   /// from the parcels' status.
   bool _nothingToCheck(PickupReceipt? pickup) => pickup != null && pickup.complete == 0;
+
+  /// Pickup parcels with some but not all packages scanned.
+  Set<String> _shortNow(PickupReceipt? pickup) => {
+    for (final t in pickup?.tallies.values ?? const <PackageTally>[])
+      if (t.scanned.isNotEmpty && !t.complete) t.trackingNumber,
+  };
 
   /// What was received, as sent to the server.
   Set<String> _receivedOf(SheetWithShipments data) => _pickupOf(data)?.received.toSet() ?? _received;
@@ -164,7 +178,7 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
     setState(() => _submitting = true);
     try {
       if (await _showIfSaved(data) || !mounted) return;
-      if (_maybeSent != null && _nothingToCheck(pickup)) {
+      if (_maybeSent?.unverifiable ?? false) {
         // Short parcels stay DISPATCHED whether the lost receipt was saved or not: nothing shows it was.
         setState(() => _submitting = false);
         final again = await confirmAction(
@@ -192,7 +206,14 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
       if (mounted) setState(() => _result = result);
     } on ApiException catch (e) {
       if (!mounted) return;
-      if (e.outcomeUnknown) _maybeSent = (received: {...received}, missing: missing.isNotEmpty);
+      if (e.outcomeUnknown) {
+        _maybeSent = (
+          received: {...received},
+          missing: missing.isNotEmpty,
+          // Once a lost request could not be checked, no later one makes it checkable.
+          unverifiable: (_maybeSent?.unverifiable ?? false) || _nothingToCheck(pickup),
+        );
+      }
       if (_maybeSent != null) {
         try {
           if (await _showIfSaved(data)) return;
@@ -204,7 +225,7 @@ class _ReceivePageState extends ConsumerState<ReceivePage> {
           context,
           ApiException(
             ApiErrorKind.network,
-            _nothingToCheck(pickup)
+            _maybeSent!.unverifiable
                 ? 'The connection dropped. The receipt and its shortage ticket may already be recorded, and the app '
                       'cannot check it. Check the shortage tickets on the web before you confirm again.'
                 : 'The connection dropped. The receipt may already be saved. '

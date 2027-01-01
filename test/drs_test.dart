@@ -352,6 +352,69 @@ void main() {
       expect(find.textContaining('TKT-4'), findsOneWidget);
     });
 
+    testWidgets('answer lost with no parcel complete, then one more package scanned: still warned', (tester) async {
+      var sent = 0;
+      final container = await pumpSignedInApp(tester, permissions: _perms, (r) async {
+        switch (r.path) {
+          case '/api/v1/manifests/m1':
+            return (status: 200, body: ok(sheet()));
+          case '/api/v1/manifests/m1/shipments':
+            return (status: 200, body: ok(rows()));
+          case '/api/v1/shipment-movement/in-scan':
+            sent++;
+            throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
+          default:
+            return (status: 200, body: ok(null));
+        }
+      });
+      unawaited(container.read(routerProvider).push('/receive/m1'));
+      await tester.pumpAndSettle();
+      await scan(tester, 'AWB1-001');
+      await confirm(tester, 'Confirm 1 package');
+      expect(sent, 1);
+      await closeResultCard(tester);
+
+      // Now one parcel is complete, but the lost request had none: it still cannot be checked.
+      await scan(tester, 'AWB2-001');
+      await confirm(tester, 'Confirm 2 packages');
+      expect(find.text('Send again?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(sent, 1, reason: 'sending again may raise a second shortage ticket');
+    });
+
+    testWidgets('lost answer found saved: a short parcel is listed once, as short', (tester) async {
+      var saved = false;
+      var sent = 0;
+      final container = await pumpSignedInApp(tester, permissions: _perms, (r) async {
+        switch (r.path) {
+          case '/api/v1/manifests/m1':
+            return (status: 200, body: ok(sheet()));
+          case '/api/v1/manifests/m1/shipments':
+            final list = rows();
+            if (saved) list[1] = {...list[1], 'status': 'READY_FOR_MANIFEST'};
+            return (status: 200, body: ok(list));
+          case '/api/v1/shipment-movement/in-scan':
+            sent++;
+            saved = true;
+            throw DioException(requestOptions: r, type: DioExceptionType.receiveTimeout);
+          default:
+            return (status: 200, body: ok(null));
+        }
+      });
+      unawaited(container.read(routerProvider).push('/receive/m1'));
+      await tester.pumpAndSettle();
+      await scan(tester, 'AWB1-001');
+      await scan(tester, 'AWB2-001');
+      await confirm(tester, 'Confirm 2 packages');
+
+      expect(sent, 1);
+      expect(tester.widget<ResultSceneView>(find.byType(ResultSceneView)).kind, ResultKind.warning);
+      expect(find.text('B1: 1 of 2 packages scanned. Not received: it stays on the manifest.'), findsOneWidget);
+      expect(find.text('Not received. Scan it again.'), findsNothing, reason: 'the short parcel is listed once');
+      expect(find.text('1 received'), findsOneWidget);
+    });
+
     testWidgets('labels typed by shipment no.: the exact AWB goes in trackingNumbers', (tester) async {
       RequestOptions? inScan;
       final container = await pumpSignedInApp(tester, permissions: _perms, (r) async {
