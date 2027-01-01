@@ -236,7 +236,7 @@ class DocumentService {
       letterhead: results[4] as Letterhead,
       isThc: asThc,
       number: sheet.number,
-      fromLabel: sheet.fromLabel(branches) ?? '—',
+      fromLabel: branches[sheet.bookingBranchId]?.label ?? '—',
       toLabel: branches[sheet.deliveryBranchId]?.label ?? '—',
       createdAt: sheet.createdAt,
       dispatchedAt: thc?.dispatchedAt,

@@ -23,9 +23,6 @@ class ShipmentSummary {
     this.receiverContact,
     this.paymentModeId,
     this.codAmount,
-    this.bookingBranchId,
-    this.bookedAt,
-    this.pickupReceivedAt,
   });
 
   final String id;
@@ -54,16 +51,6 @@ class ShipmentSummary {
 
   /// COD goods amount to collect for the shipper; null when none.
   final num? codAmount;
-  final String? bookingBranchId;
-
-  /// HUB or CUSTOMER (absent = HUB): where a hub booked the parcel.
-  final String? bookedAt;
-
-  /// When the hub received a parcel booked at the customer.
-  final DateTime? pickupReceivedAt;
-
-  /// Still at the customer: it must come in on a "Pickup to my hub" sheet before any other manifest or DRS.
-  bool get awaitingPickup => isAwaitingPickup(bookedAt, pickupReceivedAt);
 
   factory ShipmentSummary.fromJson(Map<String, dynamic> j) => ShipmentSummary(
     id: j['id'] as String,
@@ -87,15 +74,8 @@ class ShipmentSummary {
     receiverContact: jStr(j['receiverContact']),
     paymentModeId: jStr(j['paymentModeId']),
     codAmount: jNum(j['codAmount']),
-    bookingBranchId: jStr(j['bookingBranchId']),
-    bookedAt: jStr(j['bookedAt']),
-    pickupReceivedAt: jTime(j['pickupReceivedAt']),
   );
 }
-
-/// Booked at the customer and not yet received at the hub.
-bool isAwaitingPickup(String? bookedAt, DateTime? pickupReceivedAt) =>
-    bookedAt == 'CUSTOMER' && pickupReceivedAt == null;
 
 class ShipmentItem {
   const ShipmentItem({this.name, this.quantity, this.weight, this.length, this.width, this.height, this.declaredValue});
@@ -156,9 +136,6 @@ class ShipmentDetail {
   String? get currentLocationId => s('currentLocationId');
   String? get paymentModeId => s('paymentModeId');
   String? get serviceTypeId => s('serviceTypeId');
-
-  /// See [ShipmentSummary.awaitingPickup].
-  bool get awaitingPickup => isAwaitingPickup(s('bookedAt'), t('pickupReceivedAt'));
 
   factory ShipmentDetail.fromJson(Map<String, dynamic> j) => ShipmentDetail(
     id: j['id'] as String,

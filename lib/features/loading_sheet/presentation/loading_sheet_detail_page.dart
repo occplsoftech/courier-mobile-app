@@ -106,7 +106,7 @@ class LoadingSheetDetailPage extends ConsumerWidget {
                         ),
                         const SizedBox(height: 16),
                         RouteStrip(
-                          from: value.sheet.fromLabel(branches) ?? '–',
+                          from: branches[value.sheet.bookingBranchId]?.label ?? '–',
                           to: branches[value.sheet.deliveryBranchId]?.label ?? '–',
                           onDark: true,
                         ),

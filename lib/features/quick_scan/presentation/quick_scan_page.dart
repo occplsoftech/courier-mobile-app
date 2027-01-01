@@ -208,17 +208,10 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
 
   // ---------------------------------------------------------------- submit
 
-  /// Picked up from the customer: received only by package scans, all of them.
-  bool get _pickup => _mode == QuickScanMode.inScan && (_shipment!.awaitingPickup || (_sheet?.pickupToHub ?? false));
-
   Future<void> _submit() async {
     final t = _tally!;
     if (_submitting || t.scanned.isEmpty) return;
     String? remarks;
-    if (!t.complete && _pickup) {
-      _warn('Scan every package label of ${t.number}. A pickup parcel is received only when all are scanned.');
-      return;
-    }
     if (!t.complete) {
       if (_mode == QuickScanMode.outScan && !ref.read(quickScanAccessProvider).raiseException) {
         _warn('Only ${t.scanned.length} of ${t.quantity} packages scanned. Your role cannot record a short out scan.');
@@ -279,7 +272,6 @@ class _QuickScanPageState extends ConsumerState<QuickScanPage> {
             // Staff who cannot raise an exception get the server's shortage ticket instead.
             missing: remarks != null && !asException ? t.missingIds : const [],
             remarks: remarks,
-            scannedPackages: _pickup ? (t.scanned.toList()..sort()).map(t.packageId).toList() : null,
           );
     } on ApiException catch (e) {
       if (!e.outcomeUnknown) rethrow;

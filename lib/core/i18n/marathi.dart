@@ -1566,58 +1566,10 @@ const marathi = <String, String>{
   '{n} m': '{} मि',
   '{n} h {} m': '{} तास {} मि',
   'The': '',
-  // Booked at Customer: pickup to my hub, received by package scans.
-  'Booked at (where)': 'बुकिंग कुठे केली',
-  'Send again?': 'पुन्हा पाठवायचे?',
-  'Send again': 'पुन्हा पाठवा',
-  'The last answer was lost and none of these parcels could be checked. The receipt and its shortage ticket may already be recorded. Check the shortage tickets on the web first: sending again may raise a second ticket.': 'मागचे उत्तर मिळाले नाही आणि यातील एकही पार्सल तपासता आले नाही. ही पावती आणि तिचे कमतरतेचे तिकीट आधीच नोंदले गेले असू शकते. आधी वेबवर कमतरतेची तिकिटे तपासा: पुन्हा पाठवल्यास दुसरे तिकीट तयार होऊ शकते.',
-  'The connection dropped. The receipt and its shortage ticket may already be recorded, and the app cannot check it. Check the shortage tickets on the web before you confirm again.': 'कनेक्शन तुटले. ही पावती आणि तिचे कमतरतेचे तिकीट आधीच नोंदले गेले असू शकते, आणि ॲप ते तपासू शकत नाही. पुन्हा पुष्टी करण्यापूर्वी वेबवर कमतरतेची तिकिटे तपासा.',
-  '{w}: {n} of {n} packages scanned. Not received: it stays on the manifest.':
-      '{1}: {3} पैकी {2} पॅकेज स्कॅन झाली. प्राप्त झाले नाही: ते मॅनिफेस्टवरच राहते.',
-  'Customer': 'ग्राहक',
-  'At customer': 'ग्राहकाकडे',
-  '{w}: {n} of {n} packages scanned.': '{1}: {3} पैकी {2} पॅकेज स्कॅन झाली.',
-  'This package is already scanned.': 'हे पॅकेज आधीच स्कॅन झाले आहे.',
-  '{w} has only {n} package(s).': '{1} मध्ये फक्त {2} पॅकेज आहेत.',
-  '{w} is not a package label of {w}.': '{1} हे {2} चे पॅकेज लेबल नाही.',
-  '{n} shipment(s) short of packages stay on the manifest and go on the shortage ticket.':
-      '{} शिपमेंटची पॅकेज कमी आहेत; ती मॅनिफेस्टवरच राहतील आणि कमतरतेच्या तिकिटावर जातील.',
-  'Scan a package to start': 'सुरू करण्यासाठी पॅकेज स्कॅन करा',
-  '{n} package': '{} पॅकेज',
-  'No such package on this shipment': 'या शिपमेंटमध्ये असे पॅकेज नाही',
-  'Not a package on this manifest': 'हे पॅकेज या मॅनिफेस्टवर नाही',
-  'Or type the package no.': 'किंवा पॅकेज नंबर टाइप करा',
-  'Scan every package label': 'प्रत्येक पॅकेजचे लेबल स्कॅन करा',
-  'Scan the label on each package': 'प्रत्येक पॅकेजवरचे लेबल स्कॅन करा',
-  'Not booked at the customer.': 'ग्राहकाकडे बुक झालेले नाही.',
-  'Already received at the hub.': 'हबवर आधीच प्राप्त झाले आहे.',
-  'Booked at another hub.': 'दुसऱ्या हबवर बुक झाले आहे.',
-  'Still at the customer — receive it at the hub first.': 'अजून ग्राहकाकडेच आहे — आधी हबवर प्राप्त करा.',
-  'Pickup to my hub · From {N}': 'माझ्या हबवर पिकअप · {} कडून',
-  '{n} shipments from the customer to {N}.\nThe manifest is dispatched at once. Receive it at Manifest Receive.':
-      '{1} शिपमेंट ग्राहकाकडून {2} कडे.\nमॅनिफेस्ट लगेच रवाना होते. ते "मॅनिफेस्ट प्राप्त करा" मध्ये प्राप्त करा.',
-  'your hub': 'तुमचा हब',
-  'Pickup manifest {w} created and dispatched. Receive it at Manifest Receive.':
-      'पिकअप मॅनिफेस्ट {} तयार होऊन रवाना झाले. ते "मॅनिफेस्ट प्राप्त करा" मध्ये प्राप्त करा.',
-  'Vehicle and driver (optional)': 'वाहन आणि ड्रायव्हर (ऐच्छिक)',
-  'No vehicle': 'वाहन नाही',
-  'Driver name (optional)': 'ड्रायव्हरचे नाव (ऐच्छिक)',
-  'Driver mobile (optional)': 'ड्रायव्हरचा मोबाईल (ऐच्छिक)',
-  'Pickup to my hub': 'माझ्या हबवर पिकअप',
-  'To {N} (your hub)': '{} कडे (तुमचा हब)',
-  'Parcels booked at the customer, still to be picked up.': 'ग्राहकाकडे बुक झालेली, पिकअप बाकी असलेली पार्सल.',
-  '{w} is still at the customer. Bring it in on a Pickup to my hub manifest and receive it first.':
-      '{} अजून ग्राहकाकडेच आहे. ते "माझ्या हबवर पिकअप" मॅनिफेस्टवर आणा आणि आधी प्राप्त करा.',
-  '{w} is picked up from the customer. Receive it at Manifest Receive by scanning every package label.':
-      '{} ग्राहकाकडून पिकअप झाले आहे. प्रत्येक पॅकेजचे लेबल स्कॅन करून ते "मॅनिफेस्ट प्राप्त करा" मध्ये प्राप्त करा.',
-  'Scan every package label of {w}. A pickup parcel is received only when all are scanned.':
-      '{} च्या प्रत्येक पॅकेजचे लेबल स्कॅन करा. सर्व पॅकेज स्कॅन झाल्यावरच पिकअप पार्सल प्राप्त होते.',
 };
 
 /// Shown the same in both languages: codes, printed papers, exports and texts for developers.
 const sameInMarathi = <String>{
-  'HUB',
-  'CUSTOMER',
   'HTTP {}',
   'ApiException({}, {}, {}, requestId={})',
   'tokenSourceProvider is overridden by the auth controller',

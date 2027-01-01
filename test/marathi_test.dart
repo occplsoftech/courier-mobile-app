@@ -136,29 +136,6 @@ void main() {
     expect(find.byTooltip('स्कॅन'), findsOneWidget);
   });
 
-  testWidgets('Booked at (Hub / Customer) says where it was booked, not which branch', (tester) async {
-    Widget app() => ProviderScope(
-      overrides: [initialLanguageProvider.overrideWithValue(AppLanguage.marathi)],
-      child: Consumer(
-        builder: (context, ref, _) {
-          ref.watch(languageProvider);
-          return const MaterialApp(
-            home: Column(
-              children: [
-                Text.meaning('Booked at', meaning: 'Booked at (where)'),
-                Text('Booked at'),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-    await tester.pumpWidget(app());
-    expect(find.text('बुकिंग कुठे केली'), findsOneWidget);
-    expect(find.text('बुक झालेली शाखा'), findsOneWidget, reason: 'the branch field keeps its meaning');
-    expect(marathi['Booked at (where)'], 'बुकिंग कुठे केली');
-  });
-
   test('an unreadable or unknown saved language is English', () async {
     SharedPreferences.setMockInitialValues({'app_language': 'xx'});
     expect(await savedLanguage(), AppLanguage.english);

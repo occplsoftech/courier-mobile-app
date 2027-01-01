@@ -223,16 +223,6 @@ class ShipmentViewBody extends ConsumerWidget {
                   Flexible(child: _HeroStatus(s.status, now: DeliveryAttempt.currentOf(s))),
                 ],
               ),
-              if (s.awaitingPickup) ...[
-                const SizedBox(height: 10),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Container(
-                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
-                    child: const StatusBadge('OUT_FOR_PICKUP', label: 'At customer'),
-                  ),
-                ),
-              ],
               const SizedBox(height: 18),
               RouteStrip(
                 from: s.s('fromCity') ?? branch(s.bookingBranchId) ?? '–',
