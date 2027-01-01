@@ -57,23 +57,12 @@ void main() {
     late List<RequestOptions> rates;
     var noRates = false;
 
-    /// The signed-in branch (branch-1) is a hub.
-    var hubBranch = false;
-
     Future<FakeResponse> server(RequestOptions r) async {
       switch (r.path) {
         case '/api/v1/auth/refresh':
           return (status: 200, body: ok(loginJson(roles: ['BRANCH_MANAGER'])));
         case '/api/v1/branches/directory':
-          return (
-            status: 200,
-            body: ok({
-              'content': [
-                if (hubBranch)
-                  {'id': 'branch-1', 'branchCode': 'HUB', 'branchName': 'Central Hub', 'branchType': 'HUB'},
-              ],
-            }),
-          );
+          return (status: 200, body: ok({'content': <Object>[]}));
         case '/api/v1/master/service-types':
           return (
             status: 200,
@@ -174,9 +163,7 @@ void main() {
       bool rated = true,
       List<TextLine> photo = const [],
       bool inBrowser = false,
-      bool atHub = false,
     }) async {
-      hubBranch = atHub;
       creates = [];
       rates = [];
       noRates = !rated;
@@ -261,8 +248,6 @@ void main() {
 
       final body = creates.single.data as Map;
       expect(body['bookedVia'], 'QUICK');
-      expect(body['bookedAt'], 'HUB', reason: 'not a hub: no choice, booked at the branch');
-      expect(find.text('Customer'), findsNothing);
       expect(body['businessCustomerId'], 'cust-1');
       expect(body['paymentModeId'], 'pay-3', reason: 'To Be Billed');
       expect(body['codAmount'], isNull);
@@ -293,21 +278,6 @@ void main() {
       expect(find.widgetWithText(TextField, 'Ravi Kumar'), findsNothing);
       expect(find.widgetWithText(TextField, '411001'), findsOneWidget);
       expect(find.text('Acme Ltd'), findsWidgets);
-    });
-
-    testWidgets('at a hub: Booked at Hub by default; Customer is kept for the next parcel', (tester) async {
-      await open(tester, atHub: true);
-      await fillBatch(tester);
-      expect(tester.widget<SegmentedButton<String>>(find.byKey(const ValueKey('booked-at'))).selected, {'HUB'});
-      await tapText(tester, 'Customer');
-      await fillParcel(tester);
-      await tapText(tester, 'Book shipment');
-      expect((creates.single.data as Map)['bookedAt'], 'CUSTOMER');
-
-      await fillParcel(tester);
-      await tapText(tester, 'Book shipment');
-      expect(creates, hasLength(2));
-      expect((creates.last.data as Map)['bookedAt'], 'CUSTOMER', reason: 'a batch from one customer');
     });
 
     testWidgets('an amount to collect goes with the booking, which stays To Be Billed', (tester) async {

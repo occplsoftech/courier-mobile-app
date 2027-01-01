@@ -509,18 +509,6 @@ class _BookingPageState extends ConsumerState<BookingPage> {
                 _serviceabilityProvider((pincode, d.destinationAreaId!, ref.read(sessionProvider)?.operatingBranchId)),
               ),
             ),
-          if (atHubBranch(ref)) ...[
-            const _Section('Booked at', meaning: 'Booked at (where)'),
-            SegmentedButton<String>(
-              key: const ValueKey('booked-at'),
-              segments: const [
-                ButtonSegment(value: 'HUB', label: Text('Hub'), icon: Icon(Icons.warehouse_outlined)),
-                ButtonSegment(value: 'CUSTOMER', label: Text('Customer'), icon: Icon(Icons.storefront_outlined)),
-              ],
-              selected: {d.bookedAt},
-              onSelectionChanged: (s) => _update((x) => x.copyWith(bookedAt: s.first)),
-            ),
-          ],
           const _Section('Delivery type'),
           SegmentedButton<String>(
             segments: const [
@@ -1240,11 +1228,9 @@ class _SummaryStepState extends ConsumerState<_SummaryStep> {
   bool _submitting = false;
 
   Future<void> _book() async {
+    final d = ref.read(bookingDraftProvider);
     final branchId = ref.read(sessionProvider)?.operatingBranchId;
     if (branchId == null) return;
-    final draft = ref.read(bookingDraftProvider);
-    // Booked at Customer is for hub bookings only; a branch always books at the branch.
-    final d = atHubBranch(ref, listen: false) ? draft : draft.copyWith(bookedAt: 'HUB');
     final ok = await confirmAction(
       context,
       title: 'Confirm booking?',
@@ -1480,34 +1466,23 @@ class _StepHeader extends StatelessWidget {
   );
 }
 
-/// The signed-in branch is a hub: only a hub can book a parcel as Booked at Customer. [listen] false outside build.
-bool atHubBranch(WidgetRef ref, {bool listen = true}) {
-  final branches = listen ? ref.watch(branchNamesProvider) : ref.read(branchNamesProvider);
-  final branchId = (listen ? ref.watch(sessionProvider) : ref.read(sessionProvider))?.operatingBranchId;
-  return (branches.value ?? const <String, Branch>{})[branchId]?.isHub ?? false;
-}
-
 class _Section extends StatelessWidget {
-  const _Section(this.text, {this.meaning});
+  const _Section(this.text);
 
   final String text;
-
-  /// See [Text.meaning].
-  final String? meaning;
-
-  static const _style = TextStyle(
-    fontWeight: FontWeight.w700,
-    fontSize: 12,
-    letterSpacing: 0.8,
-    color: AppColors.textSecondary,
-  );
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 18, bottom: 10),
-    child: meaning == null
-        ? Text(text.toUpperCase(), style: _style)
-        : Text.meaning(text.toUpperCase(), meaning: meaning!, style: _style),
+    child: Text(
+      text.toUpperCase(),
+      style: const TextStyle(
+        fontWeight: FontWeight.w700,
+        fontSize: 12,
+        letterSpacing: 0.8,
+        color: AppColors.textSecondary,
+      ),
+    ),
   );
 }
 

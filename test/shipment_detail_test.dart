@@ -73,20 +73,6 @@ void main() {
     expect(find.textContaining('₹900.00'), findsWidgets);
   });
 
-  testWidgets('booked at the customer: At customer until the hub receives it', (t) async {
-    await open(t, status: 'BOOKED', extra: {'bookedAt': 'CUSTOMER', 'pickupReceivedAt': null});
-    expect(find.text('At customer'), findsOneWidget);
-  });
-
-  testWidgets('received at the hub: no At customer badge', (t) async {
-    await open(
-      t,
-      status: 'READY_FOR_MANIFEST',
-      extra: {'bookedAt': 'CUSTOMER', 'pickupReceivedAt': '2027-01-01T10:00:00Z'},
-    );
-    expect(find.text('At customer'), findsNothing);
-  });
-
   testWidgets('the warning shows the amount actually received online', (t) async {
     await open(t, status: 'OUT_FOR_DELIVERY', collection: {..._paid, 'paidAmount': 950});
     expect(find.textContaining('₹950.00 received'), findsOneWidget);

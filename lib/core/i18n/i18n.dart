@@ -61,11 +61,6 @@ String tr(String text) => _current == AppLanguage.marathi ? toMarathi(text) : te
 
 String? trn(String? text) => text == null ? null : tr(text);
 
-/// [text] where its English means something else elsewhere in the app ("Booked at" a branch, or at Hub / Customer): in
-/// Marathi the translation of [meaning], a dictionary key of its own, else of [text].
-String trMeaning(String text, String meaning) =>
-    _current == AppLanguage.marathi ? (marathi[meaning] ?? toMarathi(text)) : text;
-
 final _cache = <String, String>{};
 
 @visibleForTesting
