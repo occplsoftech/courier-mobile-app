@@ -28,6 +28,11 @@ class SecureStore {
       ? _storage.delete(key: _companyCode)
       : _storage.write(key: _companyCode, value: code);
 
+  /// Small on-device choices, such as the label printer.
+  Future<String?> readValue(String key) => _storage.read(key: key);
+
+  Future<void> writeValue(String key, String value) => _storage.write(key: key, value: value);
+
   /// Stable random ID for this install, shown in the server's device list.
   Future<String> deviceId() async {
     final existing = await _storage.read(key: _deviceId);

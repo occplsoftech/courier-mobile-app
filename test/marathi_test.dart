@@ -50,6 +50,10 @@ void main() {
       says('To Pay', 'To Pay');
       says('14 parcels to load', '14 पार्सल लोड करायची');
       says('12.5 kg', '12.5 किलो');
+      says('Labels 3, 7, 18-20 of 20', '20 पैकी लेबल 3, 7, 18-20');
+      says('72 × 60 mm label roll', '72 × 60 मिमी लेबल रोल');
+      says('3 labels sent to 4B-2043PB-E305', '3 लेबल 4B-2043PB-E305 कडे पाठवली');
+      says('MP30 stopped answering after 2 of 3 labels.', '3 पैकी 2 लेबलनंतर MP30 कडून उत्तर येत नाही.');
     });
 
     test('joined parts and dates', () {

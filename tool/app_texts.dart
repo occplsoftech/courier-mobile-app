@@ -7,8 +7,8 @@ import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
-/// Printed papers and the photo stamp stay English; the dictionary itself is not a source.
-const _skipped = ['/core/i18n/', '/documents/pdf_documents.dart', '/pod/data/pod_stamp.dart'];
+/// Printed papers, printer commands and the photo stamp stay English; the dictionary itself is not a source.
+const _skipped = ['/core/i18n/', '/documents/pdf_documents.dart', '/pod/data/pod_stamp.dart', '/printer/tspl.dart'];
 
 /// Calls whose texts are never shown.
 const _notShown = {
