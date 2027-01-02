@@ -42,6 +42,12 @@ ui.Image _testImage(int w, int h) {
 }
 
 void main() {
+  test('the sender address is the customer From address, else the billing address', () {
+    final json = {'id': 'c1', 'displayName': 'Sai Pharma', 'billingAddressLine1': 'Plot 4', 'billingCity': 'Pune'};
+    expect(CustomerDetail.fromJson(json).bookingAddress, 'Plot 4, Pune');
+    expect(CustomerDetail.fromJson({...json, 'fromAddress': 'Gate 4, Chakan'}).bookingAddress, 'Gate 4, Chakan');
+  });
+
   group('server preview mapping', () {
     test('maps weights, charge lines, net amount and warnings as sent', () {
       final p = BookingPreview.fromJson({

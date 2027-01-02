@@ -249,7 +249,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
       if (detail == null) return;
       _controllers['senderName']?.text = detail.name;
       if (detail.mobile != null) _controllers['senderContact']?.text = detail.mobile!;
-      final address = detail.pickupAddresses.firstOrNull ?? detail.billingAddress;
+      final address = detail.pickupAddresses.firstOrNull ?? detail.bookingAddress;
       if (address != null) _controllers['senderAddress']?.text = address;
       _applyCustomerPaymentMode(detail.defaultPaymentMode);
     },
