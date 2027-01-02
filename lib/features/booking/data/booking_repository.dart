@@ -36,6 +36,7 @@ class CustomerDetail {
     this.defaultPaymentMode,
     this.pickupAddresses = const [],
     this.billingAddress,
+    this.fromAddress,
   });
 
   final String id;
@@ -44,6 +45,12 @@ class CustomerDetail {
   final String? defaultPaymentMode;
   final List<String> pickupAddresses;
   final String? billingAddress;
+
+  /// Where this customer's shipments start, when that is not the billing address.
+  final String? fromAddress;
+
+  /// The sender address when there is no pickup address.
+  String? get bookingAddress => fromAddress ?? billingAddress;
 
   factory CustomerDetail.fromJson(Map<String, dynamic> j) {
     String line(Map<String, dynamic> a) =>
@@ -66,6 +73,7 @@ class CustomerDetail {
       mobile: jStr(j['mobile']),
       defaultPaymentMode: jStr(j['defaultPaymentMode']),
       pickupAddresses: addresses.map(line).where((s) => s.isNotEmpty).toList(),
+      fromAddress: jStr(j['fromAddress']),
       billingAddress: billing.isEmpty ? null : billing,
     );
   }

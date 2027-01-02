@@ -179,7 +179,7 @@ class _QuickBookingPageState extends ConsumerState<QuickBookingPage> {
       manualShipmentNumber: _v(_F.number),
       senderName: _v(_F.consignor),
       senderContact: mobile.length > 10 ? mobile.substring(mobile.length - 10) : mobile,
-      senderAddress: c?.billingAddress ?? _v(_F.fromPin),
+      senderAddress: c?.bookingAddress ?? _v(_F.fromPin),
       receiverName: _v(_F.consignee),
       receiverContact: _v(_F.phone),
       receiverAddress: _v(_F.address),
